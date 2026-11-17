@@ -49,7 +49,7 @@ def deao_deployment_specs() -> list[dict]:
             "0 6 * * *",
             1,
             ["appels-offres", "scrap"],
-            "DEAO : scrapers de plateformes (appels d'offres clos), puis traitement.",
+            "DEAO : scrapers de plateformes puis traitement.",
         ),
         (
             "deao-processing",

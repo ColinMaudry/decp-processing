@@ -1,3 +1,7 @@
+#### 2.18.0
+
+- Récupération des données d'appels d'offres en Open Data (BOAMP et JOUE)
+
 #### 2.17.0
 
 - Meilleure casse et accentuation des noms d'acheteurs et de titulaires issus de SIRENE (unités légales et établissements) ([#167](https://github.com/ColinMaudry/decp-processing/issues/167)).
