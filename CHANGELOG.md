@@ -1,5 +1,6 @@
 #### 2.17.0
 
+- Dates d'entrée et de modification (`ajoute_le`, `modification_ajoutee_le`) : nouveau timestamp de run `RUN_TIMESTAMP` (UTC, tz-aware) et téléchargement de la référence publiée (dernier parquet S3 sous `decp/`, repli data.gouv.fr ; ressource parquet du dataset ouvert pour DEAO) ([#205](https://github.com/ColinMaudry/decp-processing/issues/205)).
 - Meilleure casse et accentuation des noms d'acheteurs et de titulaires issus de SIRENE (unités légales et établissements) ([#167](https://github.com/ColinMaudry/decp-processing/issues/167)).
 - Passage de Prefect 3.7.0 à 3.9.1
 - Invocation de serveurs éphémères pour le traitement ([#189](https://github.com/ColinMaudry/decp-processing/issues/189))
