@@ -1,11 +1,14 @@
-"""Tests du téléchargement de la référence publiée et de RUN_TIMESTAMP (issue #205)."""
+"""Tests du téléchargement de la référence publiée, de RUN_TIMESTAMP et du calcul
+des dates ajoute_le / modification_ajoutee_le (issue #205)."""
 
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
+import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 from src import config
 from src.tasks import track_changes
@@ -274,3 +277,160 @@ def test_run_timestamp_depuis_env_vide_maintenant():
     assert ts.tzinfo is not None
     assert ts.utcoffset() == timedelta(0)
     assert abs((datetime.now(UTC) - ts).total_seconds()) < 60
+
+
+# --- Calcul : extraire_etat_reference + ajouter_dates (4 scénarios × 2 clés) ---
+
+DTYPE_UTC = pl.Datetime("us", "UTC")
+RUN_TS = datetime(2026, 11, 24, 10, 30, tzinfo=UTC)
+REF_AJOUTE_U1 = datetime(2026, 11, 10, 8, 0, tzinfo=UTC)
+REF_AJOUTE_U2 = datetime(2026, 11, 11, 8, 0, tzinfo=UTC)
+REF_MODIF_C1 = datetime(2026, 11, 15, 9, 0, tzinfo=UTC)
+REF_MODIF_C2 = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)
+
+# Clés de modification des deux pipelines : DECP (attributions) et DEAO (appels d'offres)
+CLES_MODIF = ["modification_id", "dateDerniereModification"]
+
+
+def _lf_reference(cle: str, avec_dates: bool = True) -> pl.LazyFrame:
+    """Référence publiée en mémoire : u1 a deux clés de modification (c1, c2), u2 une (c1)."""
+    data: dict = {
+        "uid": ["u1", "u1", "u2"],
+        cle: ["c1", "c2", "c1"],
+        "valeur": [1, 2, 3],
+    }
+    if avec_dates:
+        data["ajoute_le"] = [REF_AJOUTE_U1, REF_AJOUTE_U1, REF_AJOUTE_U2]
+        data["modification_ajoutee_le"] = [REF_MODIF_C1, REF_MODIF_C2, REF_MODIF_C1]
+    return pl.DataFrame(data).lazy()
+
+
+def _lf_courant(cle: str, lignes: list[tuple[str, str]]) -> pl.LazyFrame:
+    """Données du run courant : une ligne par couple (uid, clé de modification)."""
+    return pl.DataFrame(
+        {
+            "uid": [uid for uid, _ in lignes],
+            cle: [c for _, c in lignes],
+            "valeur": list(range(len(lignes))),
+        }
+    ).lazy()
+
+
+def _calculer(cle: str, lf: pl.LazyFrame, lf_ref: pl.LazyFrame) -> pl.DataFrame:
+    etat = track_changes.extraire_etat_reference(lf_ref, cle)
+    assert isinstance(etat, pl.LazyFrame)  # lazy, pas de collect interne
+    resultat = track_changes.ajouter_dates(lf, etat, RUN_TS, cle)
+    assert isinstance(resultat, pl.LazyFrame)
+    return resultat.collect().sort(["uid", cle])
+
+
+@pytest.mark.parametrize("cle", CLES_MODIF)
+def test_extraire_etat_reference_projete_et_marque_connu(cle):
+    etat = track_changes.extraire_etat_reference(_lf_reference(cle), cle).collect()
+    assert etat.columns == [
+        "uid",
+        cle,
+        "ajoute_le",
+        "modification_ajoutee_le",
+        "_connu",
+    ]
+    assert etat.schema["ajoute_le"] == DTYPE_UTC
+    assert etat.schema["modification_ajoutee_le"] == DTYPE_UTC
+    assert etat.schema["_connu"] == pl.Boolean
+    assert etat["_connu"].all()
+
+
+@pytest.mark.parametrize("cle", CLES_MODIF)
+def test_extraire_etat_reference_migration_colonnes_absentes(cle):
+    """Migration : la référence publiée n'a pas encore les colonnes de dates -> null typé."""
+    etat = track_changes.extraire_etat_reference(
+        _lf_reference(cle, avec_dates=False), cle
+    ).collect()
+    assert etat.columns == [
+        "uid",
+        cle,
+        "ajoute_le",
+        "modification_ajoutee_le",
+        "_connu",
+    ]
+    assert etat.schema["ajoute_le"] == DTYPE_UTC
+    assert etat.schema["modification_ajoutee_le"] == DTYPE_UTC
+    assert etat["ajoute_le"].is_null().all()
+    assert etat["modification_ajoutee_le"].is_null().all()
+    assert etat["_connu"].all()  # la présence de la clé est quand même marquée
+
+
+@pytest.mark.parametrize("cle", CLES_MODIF)
+def test_nouvel_uid_run_ts_partout(cle):
+    """Scénario (a) : uid jamais vu -> ajoute_le = run_ts, modification_ajoutee_le = run_ts."""
+    out = _calculer(cle, _lf_courant(cle, [("u3", "c9")]), _lf_reference(cle))
+    attendu = pl.DataFrame(
+        {
+            "uid": ["u3"],
+            cle: ["c9"],
+            "valeur": [0],
+            "ajoute_le": [RUN_TS],
+            "modification_ajoutee_le": [RUN_TS],
+        }
+    )
+    assert_frame_equal(out, attendu)
+    assert out.schema["ajoute_le"] == DTYPE_UTC
+    assert out.schema["modification_ajoutee_le"] == DTYPE_UTC
+
+
+@pytest.mark.parametrize("cle", CLES_MODIF)
+def test_uid_connu_meme_cle_valeurs_reprises(cle):
+    """Scénario (b) : uid connu, même clé -> ajoute_le et modification repris de la référence."""
+    out = _calculer(
+        cle,
+        _lf_courant(cle, [("u1", "c1"), ("u1", "c2"), ("u2", "c1")]),
+        _lf_reference(cle),
+    )
+    attendu = pl.DataFrame(
+        {
+            "uid": ["u1", "u1", "u2"],
+            cle: ["c1", "c2", "c1"],
+            "valeur": [0, 1, 2],
+            "ajoute_le": [REF_AJOUTE_U1, REF_AJOUTE_U1, REF_AJOUTE_U2],
+            "modification_ajoutee_le": [REF_MODIF_C1, REF_MODIF_C2, REF_MODIF_C1],
+        }
+    ).sort(["uid", cle])
+    assert_frame_equal(out, attendu)
+
+
+@pytest.mark.parametrize("cle", CLES_MODIF)
+def test_uid_connu_nouvelle_cle(cle):
+    """Scénario (c) : uid connu, nouvelle clé -> ajoute_le repris, modification = run_ts."""
+    out = _calculer(cle, _lf_courant(cle, [("u1", "c3")]), _lf_reference(cle))
+    attendu = pl.DataFrame(
+        {
+            "uid": ["u1"],
+            cle: ["c3"],
+            "valeur": [0],
+            "ajoute_le": [REF_AJOUTE_U1],
+            "modification_ajoutee_le": [RUN_TS],
+        }
+    )
+    assert_frame_equal(out, attendu)
+
+
+@pytest.mark.parametrize("cle", CLES_MODIF)
+def test_migration_reference_sans_colonnes_dates(cle):
+    """Scénario (d) : migration -> ajoute_le = run_ts partout ; modification_ajoutee_le
+    = null pour les clés connues, run_ts pour les nouvelles clés."""
+    out = _calculer(
+        cle,
+        _lf_courant(cle, [("u1", "c1"), ("u3", "c9")]),
+        _lf_reference(cle, avec_dates=False),
+    )
+    attendu = pl.DataFrame(
+        {
+            "uid": ["u1", "u3"],
+            cle: ["c1", "c9"],
+            "valeur": [0, 1],
+            "ajoute_le": [RUN_TS, RUN_TS],
+            "modification_ajoutee_le": [None, RUN_TS],
+        }
+    ).sort(["uid", cle])
+    assert_frame_equal(out, attendu)
+    assert out.schema["modification_ajoutee_le"] == DTYPE_UTC

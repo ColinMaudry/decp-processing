@@ -1,5 +1,5 @@
 """Suivi des dates d'ajout et de modification (issue #205) : téléchargement de la
-référence publiée (dernier parquet connu) avant calcul des colonnes
+référence publiée (dernier parquet connu) puis calcul des colonnes
 `ajoute_le` / `modification_ajoutee_le`.
 
 - DECP : dernier objet S3 sous le prefix `decp/` (publié par
@@ -10,6 +10,9 @@ référence publiée (dernier parquet connu) avant calcul des colonnes
 
 Si aucune source n'est lisible, `ReferenceIndisponible` est levée : le run doit
 échouer avant toute publication (on ne publie jamais de dates erronées).
+
+Le calcul (`extraire_etat_reference`, `ajouter_dates`) est en polars lazy : les
+fonctions prennent et renvoient des `pl.LazyFrame`, compatibles `pl.scan_parquet`.
 """
 
 import re
@@ -18,6 +21,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
+import polars as pl
 
 from src import config
 from src.tasks.bucket_sync import _list_objects, _s3_client
@@ -215,3 +219,76 @@ def telecharger_reference(which: str, dest_dir: Path) -> Path:
     if which == "deao":
         return telecharger_reference_deao(dest_dir)
     raise ValueError(f"Source de référence inconnue : {which!r} (attendu : decp, deao)")
+
+
+# Colonnes de dates publiées : UTC normalisé, non ambigu pour les consommateurs aval
+DTYPE_DATE_UTC = pl.Datetime("us", "UTC")
+
+
+def extraire_etat_reference(lf_ref: pl.LazyFrame, cle_modif: str) -> pl.LazyFrame:
+    """Projette la référence publiée sur `(uid, cle_modif, ajoute_le,
+    modification_ajoutee_le)` avec l'indicateur `_connu = true`.
+
+    `cle_modif` est la clé de modification du pipeline : `modification_id` (DECP)
+    ou `dateDerniereModification` (DEAO).
+
+    Migration initiale : si la référence ne contient pas encore les colonnes
+    `ajoute_le` / `modification_ajoutee_le`, elles sont produites à null
+    (`Datetime("us", "UTC")`) — la présence de la clé reste marquée par `_connu`.
+    """
+    colonnes = lf_ref.collect_schema().names()
+    return lf_ref.select(
+        pl.col("uid"),
+        pl.col(cle_modif),
+        pl.col("ajoute_le")
+        if "ajoute_le" in colonnes
+        else pl.lit(None, dtype=DTYPE_DATE_UTC).alias("ajoute_le"),
+        pl.col("modification_ajoutee_le")
+        if "modification_ajoutee_le" in colonnes
+        else pl.lit(None, dtype=DTYPE_DATE_UTC).alias("modification_ajoutee_le"),
+        pl.lit(True).alias("_connu"),
+    )
+
+
+def ajouter_dates(
+    lf: pl.LazyFrame, etat: pl.LazyFrame, run_ts: datetime, cle_modif: str
+) -> pl.LazyFrame:
+    """Ajoute `ajoute_le` et `modification_ajoutee_le` à `lf` par comparaison à l'état
+    de la référence publiée `etat` (produit par `extraire_etat_reference`).
+
+    - `ajoute_le` est au niveau `uid` : left join sur `uid`, puis
+      `coalesce(ref.ajoute_le, run_ts)`. Le coalesce suffit car la colonne n'est
+      jamais null pour un uid connu quand elle existe ; en migration elle est null
+      partout donc toutes les lignes prennent `run_ts`.
+    - `modification_ajoutee_le` est au niveau `(uid, cle_modif)` : left join sur
+      `(uid, cle_modif)`, puis `when(_connu).then(ref).otherwise(run_ts)`. C'est la
+      **présence** de la clé dans la référence qui décide : un simple `coalesce`
+      serait incorrect en migration (il mettrait `run_ts` sur les lignes connues,
+      qui doivent garder null).
+
+    `run_ts` est un datetime Python tz-aware (UTC), casté en `Datetime("us", "UTC")`.
+    """
+    run_lit = pl.lit(run_ts).cast(DTYPE_DATE_UTC)
+    # ajoute_le : une seule valeur par uid dans la référence (dédupliqué sur uid)
+    etat_uid = etat.select("uid", pl.col("ajoute_le").alias("_ref_ajoute_le")).unique(
+        subset=["uid"], keep="first"
+    )
+    # modification : un état par couple (uid, cle_modif)
+    etat_modif = etat.select(
+        "uid",
+        cle_modif,
+        pl.col("modification_ajoutee_le").alias("_ref_modification_ajoutee_le"),
+        pl.col("_connu").alias("_ref_connu"),
+    )
+    return (
+        lf.join(etat_uid, on="uid", how="left")
+        .join(etat_modif, on=["uid", cle_modif], how="left")
+        .with_columns(
+            pl.coalesce([pl.col("_ref_ajoute_le"), run_lit]).alias("ajoute_le"),
+            pl.when(pl.col("_ref_connu").fill_null(False))
+            .then(pl.col("_ref_modification_ajoutee_le"))
+            .otherwise(run_lit)
+            .alias("modification_ajoutee_le"),
+        )
+        .drop(["_ref_ajoute_le", "_ref_modification_ajoutee_le", "_ref_connu"])
+    )
