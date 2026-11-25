@@ -117,6 +117,12 @@ def test_scrap_open_bout_en_bout(flow_env):
     df = pl.read_parquet(dist / "boamp.parquet")
     assert df.columns == [f.name for f in PUBLISHED_FIELDS]
     assert df.height == 31 and df["uid"].is_unique().all()
+    # Colonnes de dates (issue #205) : présentes au dtype UTC et toutes nulles dans
+    # la source publiée — recalculées par deao_processing (ajouter_dates) à la lecture.
+    assert df.schema["ajoute_le"] == pl.Datetime("us", "UTC")
+    assert df.schema["modification_ajoutee_le"] == pl.Datetime("us", "UTC")
+    assert df["ajoute_le"].null_count() == df.height
+    assert df["modification_ajoutee_le"].null_count() == df.height
     assert not (dist / "deao.parquet").exists()
     assert set(df["statut"]) >= {"ouvert", "annule", "pre-information"}
 
