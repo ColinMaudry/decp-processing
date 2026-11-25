@@ -338,6 +338,20 @@
       "description": "Lien vers le fichier de données ouvertes dont proviennent les données de cet appel d'offres (archive DILA pour boamp, avis XML sur ted.europa.eu pour joue).",
       "short_title": null,
       "format": "uri"
+    },
+    {
+      "type": "datetime-utc",
+      "name": "ajoute_le",
+      "title": "Ajouté le",
+      "description": "Date et heure (UTC) du run où l'identifiant de l'appel d'offres (uid) apparaît pour la première fois dans les données publiées.",
+      "short_title": "Ajouté le"
+    },
+    {
+      "type": "datetime-utc",
+      "name": "modification_ajoutee_le",
+      "title": "Modification ajoutée le",
+      "description": "Date et heure (UTC) du run où cette version de l'appel d'offres (identifiée par sa clé de modification, dateDerniereModification) apparaît pour la première fois dans les données publiées. Nulle pour les versions déjà connues de la référence.",
+      "short_title": "Modif. ajoutée le"
     }
   ]
 }

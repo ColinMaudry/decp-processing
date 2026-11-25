@@ -16,7 +16,7 @@ from src.tasks.deao.schema import (
 
 def test_ordre_des_colonnes_publiees():
     noms = [f.name for f in PUBLISHED_FIELDS]
-    assert len(noms) == 47
+    assert len(noms) == 49
     assert noms[:6] == [
         "uid",
         "referenceAcheteur",
@@ -26,7 +26,12 @@ def test_ordre_des_colonnes_publiees():
         "acheteur_codePostal",
     ]
     assert noms[30:33] == ["statut", "rectifie", "infosRectificatifs"]
-    assert noms[-2:] == ["sourceDataset", "sourceFile"]
+    assert noms[-4:] == [
+        "sourceDataset",
+        "sourceFile",
+        "ajoute_le",
+        "modification_ajoutee_le",
+    ]
     assert list(published_schema()) == noms
 
 
@@ -48,7 +53,7 @@ def test_empty_avis_frame():
 
 def test_write_table_schema(tmp_path):
     data = json.loads(write_table_schema(tmp_path / "schema.json").read_text())
-    assert len(data["fields"]) == 45
+    assert len(data["fields"]) == 47
     statut = next(f for f in data["fields"] if f["name"] == "statut")
     assert statut["enum"] == ["ouvert", "clos", "annule", "pre-information"]
     assert (
@@ -164,3 +169,28 @@ def test_nouvelles_colonnes_publiees():
     ):
         assert s[c] == pl.Boolean and c in o
     assert s["variantes"] == pl.String and "variantes" in o
+
+
+def test_dates_entree_modification_publiees_en_utc(tmp_path):
+    """`ajoute_le` / `modification_ajoutee_le` (issue #205) : type `datetime-utc`
+    du schéma de référence = Datetime(us, UTC) côté polars, présentes dans le
+    schéma publié comme dans l'Open Data (pas `closed_only`), en fin de schéma."""
+    s, o = published_schema(), open_schema()
+    for c in ("ajoute_le", "modification_ajoutee_le"):
+        assert s[c] == pl.Datetime("us", "UTC"), c
+        assert o[c] == pl.Datetime("us", "UTC"), c
+    assert [f.name for f in PUBLISHED_FIELDS][-2:] == [
+        "ajoute_le",
+        "modification_ajoutee_le",
+    ]
+    # aussi présentes dans le Table Schema Open Data écrit (non closed_only)
+    champs_ouverts = json.loads(write_table_schema(tmp_path / "s.json").read_text())[
+        "fields"
+    ]
+    assert [f["name"] for f in champs_ouverts][-2:] == [
+        "ajoute_le",
+        "modification_ajoutee_le",
+    ]
+    types = {f["name"]: f["type"] for f in champs_ouverts}
+    assert types["ajoute_le"] == "datetime-utc"
+    assert types["modification_ajoutee_le"] == "datetime-utc"

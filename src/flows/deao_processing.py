@@ -35,6 +35,8 @@ COLONNES_TRANSITOIRES = (
     "marcheReserve",
     "variantes",
     "groupementCommandes",
+    "ajoute_le",
+    "modification_ajoutee_le",
 )
 
 
