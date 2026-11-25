@@ -14,6 +14,7 @@ from src.config import (
     MAX_PREFECT_WORKERS,
     MIN_FILESIZE,
     RESOURCE_CACHE_DIR,
+    RUN_TIMESTAMP,
     SIRENE_DATA_DIR,
     SOLO_DATASETS,
     TRACKED_DATASETS,
@@ -37,6 +38,11 @@ from src.tasks.output import (
     swap_dist,
 )
 from src.tasks.publish import publish_to_datagouv, publish_to_s3
+from src.tasks.track_changes import (
+    ajouter_dates,
+    extraire_etat_reference,
+    telecharger_reference_decp,
+)
 from src.tasks.transform import (
     calculate_naf_cpv_matching,
     concat_parquet_files,
@@ -61,7 +67,17 @@ def decp_processing(enable_cache_removal: bool = True):
 
     print_all_config()
 
-    # En tête de flow : sans copie locale, un échec doit arrêter le traitement
+    # En tête de flow : la référence publiée (dernier parquet DECP connu) est
+    # téléchargée avant tout traitement. Si elle est indisponible,
+    # ReferenceIndisponible arrête le run ici : swap_dist n'a lieu qu'à la fin,
+    # les données précédemment publiées restent donc intactes (échec précoce).
+    ref_dir = DIST_DIR.parent / "decp_reference"
+    logger.info(
+        "Téléchargement de la référence publiée (dernier parquet DECP connu)..."
+    )
+    ref_path = telecharger_reference_decp(ref_dir)
+
+    # Sans copie locale, un échec doit arrêter le traitement
     # avant les heures de téléchargement et de nettoyage des ressources.
     logger.info("Téléchargement de la population des communes...")
     get_population_communes()
@@ -121,6 +137,15 @@ def decp_processing(enable_cache_removal: bool = True):
 
     logger.info("Tri des modifications...")
     lf = sort_modifications(lf)
+
+    # uid et modification_id sont stabilisés après sort_modifications : on peut
+    # comparer à la référence publiée pour calculer ajoute_le /
+    # modification_ajoutee_le (issue #205).
+    logger.info(
+        "Ajout des dates d'ajout et de modification (ajoute_le, modification_ajoutee_le)..."
+    )
+    etat = extraire_etat_reference(pl.scan_parquet(ref_path), "modification_id")
+    lf = ajouter_dates(lf, etat, RUN_TIMESTAMP, "modification_id")
 
     logger.info("Ajout des données SIRENE...")
     # Preprocessing des données SIRENE si :
