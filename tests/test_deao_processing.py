@@ -1,6 +1,7 @@
 # ruff: noqa: F811
 import dataclasses
 import io
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import polars as pl
@@ -11,6 +12,7 @@ from src.flows.deao_processing import deao_processing
 from src.flows.scrap_open import selection_publiee
 from src.tasks.deao.report import lignes_rapport_sources
 from src.tasks.deao.schema import open_schema, published_schema
+from src.tasks.track_changes import DTYPE_DATE_UTC
 from tests.deao_fakes import fake_datagouv  # noqa: F401
 
 OPEN = "ds-a"
@@ -34,6 +36,16 @@ def _source_parquet(code: str, n: int = 3, uids: list[str] | None = None) -> byt
     return buf.getvalue()
 
 
+def _patch_reference(monkeypatch, chemin) -> None:
+    """Remplace le téléchargement de la référence publiée — cherché dans
+    src.flows.deao_processing — par un parquet local (issue #205)."""
+    from src.flows import deao_processing as module
+
+    monkeypatch.setattr(
+        module, "telecharger_reference_deao", lambda dest_dir: chemin, raising=False
+    )
+
+
 @pytest.fixture
 def env(monkeypatch, tmp_path, fake_datagouv):
     registre = config.DEAO_REGISTRE
@@ -51,6 +63,19 @@ def env(monkeypatch, tmp_path, fake_datagouv):
     monkeypatch.setattr(config, "DEAO_MIN_ROWS_TO_PUBLISH", 1)
     for s in registre:
         fake_datagouv.fichiers[s.resource_id] = _source_parquet(s.code)
+    # Fausse référence publiée par défaut (issue #205) : parquet local sans aucun
+    # uid connu, pour ne déclencher aucun téléchargement réseau.
+    ref = tmp_path / "reference" / "deao.parquet"
+    ref.parent.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "uid": pl.Series([], dtype=pl.String),
+            "dateDerniereModification": pl.Series([], dtype=pl.Date),
+            "ajoute_le": pl.Series([], dtype=DTYPE_DATE_UTC),
+            "modification_ajoutee_le": pl.Series([], dtype=DTYPE_DATE_UTC),
+        }
+    ).write_parquet(ref)
+    _patch_reference(monkeypatch, ref)
     return SimpleNamespace(dist=dist, registre=registre, monkeypatch=monkeypatch)
 
 
@@ -222,6 +247,96 @@ def test_ancien_fichier_accepte_et_renomme(fake_datagouv, env):
     deao_processing()
     closed = pl.read_parquet(env.dist / "closed" / "deao.parquet")
     assert dict(closed.schema) == published_schema()
+
+
+def test_dates_ajoute_le_modification_ajoutee_le(fake_datagouv, env, tmp_path):
+    """Fausse référence avec un couple (uid, dateDerniereModification) connu :
+    ajoute_le / modification_ajoutee_le repris de la référence pour l'uid connu,
+    RUN_TIMESTAMP pour les nouveaux — dans les deux agrégats publiés a et b
+    (issue #205)."""
+    run_ts = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)
+    env.monkeypatch.setattr(config, "RUN_TIMESTAMP", run_ts)
+    ref_ajoute_le = datetime(2026, 11, 10, 8, 0, tzinfo=timezone.utc)
+    ref_modif = datetime(2026, 11, 15, 9, 0, tzinfo=timezone.utc)
+    # boamp-0 a une dateDerniereModification connue de la fausse référence
+    rid = _rid(env, "boamp")
+    df = pl.read_parquet(io.BytesIO(fake_datagouv.fichiers[rid]))
+    df = df.with_columns(
+        pl.when(pl.col("uid") == "boamp-0")
+        .then(pl.lit(date(2026, 11, 20)))
+        .otherwise(pl.col("dateDerniereModification"))
+        .alias("dateDerniereModification")
+    )
+    buf = io.BytesIO()
+    df.write_parquet(buf)
+    fake_datagouv.fichiers[rid] = buf.getvalue()
+    # Fausse référence publiée : un seul couple (uid, dateDerniereModification) connu
+    ref = tmp_path / "ref_connue" / "deao.parquet"
+    ref.parent.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "uid": ["boamp-0"],
+            "dateDerniereModification": [date(2026, 11, 20)],
+            "ajoute_le": [ref_ajoute_le],
+            "modification_ajoutee_le": [ref_modif],
+        }
+    ).write_parquet(ref)
+    _patch_reference(env.monkeypatch, ref)
+
+    deao_processing()
+
+    # Datasets a (Open Data) et b (complet) : mêmes dates calculées
+    for chemin in (env.dist / "deao.parquet", env.dist / "closed" / "deao.parquet"):
+        df = pl.read_parquet(chemin)
+        assert df.schema["ajoute_le"] == DTYPE_DATE_UTC
+        assert df.schema["modification_ajoutee_le"] == DTYPE_DATE_UTC
+        assert df["ajoute_le"].null_count() == 0
+        assert df["modification_ajoutee_le"].null_count() == 0
+        connu = df.filter(pl.col("uid") == "boamp-0")
+        assert not connu.is_empty()
+        assert (connu["ajoute_le"] == ref_ajoute_le).all()
+        assert (connu["modification_ajoutee_le"] == ref_modif).all()
+        nouveaux = df.filter(pl.col("uid") != "boamp-0")
+        assert nouveaux.height > 0
+        assert (nouveaux["ajoute_le"] == run_ts).all()
+        assert (nouveaux["modification_ajoutee_le"] == run_ts).all()
+
+
+def test_ancienne_source_sans_colonnes_dates(fake_datagouv, env):
+    """Une ancienne source publiée sans ajoute_le/modification_ajoutee_le est lue
+    sans erreur (COLONNES_TRANSITOIRES) et les dates sont calculées (issue #205)."""
+    rid = _rid(env, "joue")
+    df = pl.read_parquet(io.BytesIO(fake_datagouv.fichiers[rid])).drop(
+        "ajoute_le", "modification_ajoutee_le"
+    )
+    buf = io.BytesIO()
+    df.write_parquet(buf)
+    fake_datagouv.fichiers[rid] = buf.getvalue()
+
+    deao_processing()
+
+    closed = pl.read_parquet(env.dist / "closed" / "deao.parquet")
+    assert dict(closed.schema) == published_schema()
+    # Référence vide par défaut : toutes les lignes prennent RUN_TIMESTAMP
+    assert closed["ajoute_le"].null_count() == 0
+    assert closed["modification_ajoutee_le"].null_count() == 0
+
+
+def test_reference_indisponible_echec_avant_publication(fake_datagouv, env):
+    """Référence indisponible : ReferenceIndisponible levé avant toute publication
+    (issue #205)."""
+    from src.flows import deao_processing as module
+    from src.tasks.track_changes import ReferenceIndisponible
+
+    def _indisponible(dest_dir):
+        raise ReferenceIndisponible("référence indisponible (test)")
+
+    env.monkeypatch.setattr(
+        module, "telecharger_reference_deao", _indisponible, raising=False
+    )
+    with pytest.raises(ReferenceIndisponible, match="indisponible"):
+        deao_processing()
+    assert fake_datagouv.publies == []
 
 
 def test_dataset_a_sans_champs_fermes(fake_datagouv, env):
