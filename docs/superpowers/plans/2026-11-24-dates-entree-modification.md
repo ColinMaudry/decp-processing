@@ -20,7 +20,7 @@
 - Si aucune source de référence lisible en prod → **échec bloquant du run** (pas de publication).
 - Migration initiale (référence sans les colonnes) : `ajoute_le = RUN_TIMESTAMP` pour toutes les lignes, `modification_ajoutee_le = null` pour les lignes connues.
 - Schéma de base prime dans `generate_final_schema` : déclarer les champs dans `reference/schema_base.json` (type `date-time`).
-- pre-commit doit passer (`pre-commit run --all-files`) ; CHANGELOG.md mis à jour.
+- pre-commit doit passer (`pre-commit run --all-files`).
 
 ## Review Focus
 
@@ -133,14 +133,11 @@
 - [ ] **Step 4: Run, verify pass** — `pytest tests/test_deao_processing.py -v`.
 - [ ] **Step 5: Commit** — `git commit -m "feat: intégration ajoute_le/modification_ajoutee_le dans deao_processing (issue #205)"`.
 
-### Task 6: Vérification de bout en bout + CHANGELOG
+### Task 6: Vérification de bout en bout
 
 **Files:**
 
-- Modify: `CHANGELOG.md`
 - Test: suite ciblée
 
 - [ ] **Step 1: Run the affected suites** — `pytest tests/test_track_changes.py tests/test_output.py tests/test_deao_schema.py tests/test_deao_processing.py -v` (+ `tests/test_main.py` si faisable) — all PASS.
 - [ ] **Step 2: Run pre-commit** — `pre-commit run --all-files` — all hooks pass (ruff, prettier, check_imports).
-- [ ] **Step 3: Add CHANGELOG entry** under the unreleased/latest section describing the two new columns (DECP + DEAO), UTC, and the migration behavior.
-- [ ] **Step 4: Commit** — `git add CHANGELOG.md && git commit -m "docs: CHANGELOG issue #205"`.
