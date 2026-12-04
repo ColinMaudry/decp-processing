@@ -525,14 +525,14 @@
       "type": "date-time",
       "name": "ajoute_le",
       "title": "Ajouté le",
-      "description": "Date et heure (UTC) du run où l'identifiant du marché (uid) apparaît pour la première fois dans les données publiées.",
+      "description": "Date et heure (UTC) où l'identifiant du marché (uid) apparaît pour la première fois dans les données publiées.",
       "short_title": "Ajouté le"
     },
     {
       "type": "date-time",
       "name": "modification_ajoutee_le",
       "title": "Modification ajoutée le",
-      "description": "Date et heure (UTC) du run où cette version du marché (identifiée par sa clé de modification, modification_id) apparaît pour la première fois dans les données publiées. Nulle pour les versions déjà connues de la référence.",
+      "description": "Date et heure (UTC) où cette version du marché apparaît pour la première fois dans les données publiées. Nulle pour la première version connue pour l'uid.",
       "short_title": "Modif. ajoutée le"
     }
   ]
