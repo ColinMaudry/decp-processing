@@ -117,6 +117,12 @@ def test_scrap_open_bout_en_bout(flow_env):
     df = pl.read_parquet(dist / "boamp.parquet")
     assert df.columns == [f.name for f in PUBLISHED_FIELDS]
     assert df.height == 31 and df["uid"].is_unique().all()
+    # Colonnes de dates (issue #205) : présentes au dtype UTC et toutes nulles dans
+    # la source publiée — recalculées par deao_processing (ajouter_dates) à la lecture.
+    assert df.schema["ajoute_le"] == pl.Datetime("us", "UTC")
+    assert df.schema["modification_ajoutee_le"] == pl.Datetime("us", "UTC")
+    assert df["ajoute_le"].null_count() == df.height
+    assert df["modification_ajoutee_le"].null_count() == df.height
     assert not (dist / "deao.parquet").exists()
     assert set(df["statut"]) >= {"ouvert", "annule", "pre-information"}
 
@@ -321,6 +327,9 @@ def test_scrap_open_sans_publication_si_solo(flow_env, publication, monkeypatch)
 @pytest.fixture
 def traitement_reel(flow_env, publication, monkeypatch, tmp_path):
     """deao_processing réel, lisant ce que la collecte a publié sur le faux dataset b."""
+    import src.flows.deao_processing as deao_module
+    from src.tasks.track_changes import DTYPE_DATE_UTC
+
     monkeypatch.setattr(flow_module, "deao_processing", deao_processing_reel)
     monkeypatch.setattr(config, "DEAO_DIST_DIR", tmp_path / "dist_traitement")
     monkeypatch.setattr(config, "DEAO_DATA_DIR", tmp_path / "data_traitement")
@@ -330,6 +339,19 @@ def traitement_reel(flow_env, publication, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DEAO_SCHEMA_RESOURCE_ID", "res-a-schema")
     monkeypatch.setattr(config, "DEAO_CLOSED_PARQUET_RESOURCE_ID", "res-b-deao")
     monkeypatch.setattr(config, "DEAO_MIN_ROWS_TO_PUBLISH", 1)
+    # Fausse référence publiée (issue #205) : parquet local sans uid connu,
+    # pour ne déclencher aucun téléchargement réseau dans le flow réel.
+    ref = tmp_path / "reference" / "deao.parquet"
+    ref.parent.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "uid": pl.Series([], dtype=pl.String),
+            "dateDerniereModification": pl.Series([], dtype=pl.Date),
+            "ajoute_le": pl.Series([], dtype=DTYPE_DATE_UTC),
+            "modification_ajoutee_le": pl.Series([], dtype=DTYPE_DATE_UTC),
+        }
+    ).write_parquet(ref)
+    monkeypatch.setattr(deao_module, "telecharger_reference_deao", lambda dest_dir: ref)
     return publication
 
 

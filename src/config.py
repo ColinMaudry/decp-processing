@@ -3,7 +3,7 @@ import os
 import shutil
 from collections.abc import Coroutine
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -57,6 +57,25 @@ ALL_CONFIG["CACHE_EXPIRATION_TIME_HOURS"] = CACHE_EXPIRATION_TIME_HOURS
 
 DATE_NOW = datetime.now().isoformat()[0:10]  # YYYY-MM-DD
 MONTH_NOW = DATE_NOW[:7]  # YYYY-MM
+
+
+def _run_timestamp_depuis_env(valeur: str | None) -> datetime:
+    """RUN_TIMESTAMP surchargeable par la variable d'environnement RUN_TIMESTAMP (tests).
+
+    Toujours tz-aware et ramené à UTC : une valeur naive est considérée comme UTC,
+    une valeur avec fuseau est convertie.
+    """
+    if not valeur:
+        return datetime.now(timezone.utc)
+    ts = datetime.fromisoformat(valeur)
+    if ts.tzinfo is None:
+        return ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(timezone.utc)
+
+
+# Timestamp du run (UTC, tz-aware), distinct de DATE_NOW (date seule) :
+# sert de valeur pour les colonnes ajoute_le / modification_ajoutee_le (issue #205)
+RUN_TIMESTAMP = _run_timestamp_depuis_env(os.getenv("RUN_TIMESTAMP"))
 
 # Publication ou non des fichiers produits sur data.gouv.fr
 DECP_PROCESSING_PUBLISH = os.getenv("DECP_PROCESSING_PUBLISH", "").lower() == "true"

@@ -42,6 +42,11 @@ OUTPUT_COLUMNS = [
     if not f.closed_only and not f.name.startswith(_ENRICHMENT_PREFIXES)
 ] + INTERNAL_COLUMNS
 
+# Colonnes de dates d'entrée/modification publiées (issue #205) : calculées dans
+# deao_processing (ajouter_dates) à la lecture des sources publiées, pas ici.
+COLONNES_DATES = ("ajoute_le", "modification_ajoutee_le")
+_DTYPES_PUBLIES = {f.name: f.dtype for f in PUBLISHED_FIELDS}
+
 # Ordre « du plus ancien au plus récent » : date de publication (nulle en premier, donc
 # battue par toute date), puis IDWEB.
 _ORDER = ["datePublicationAvis", "idAvis"]
@@ -293,6 +298,14 @@ def consolidate(avis: pl.DataFrame, run_date: date, delai_jours: int) -> Consoli
             "(conservation de la ligne au plus petit lotIntitule/objet/description)"
         )
 
+    # Colonnes de dates (issue #205) absentes à ce stade mais présentes dans le
+    # schéma publié : null au dtype publié avant la projection (deao_processing
+    # les recalcule à la lecture des sources via ajouter_dates).
+    df = df.with_columns(
+        pl.lit(None, dtype=_DTYPES_PUBLIES[c]).alias(c)
+        for c in COLONNES_DATES
+        if c not in df.columns
+    )
     df = df.select(OUTPUT_COLUMNS).sort("uid")
     logger.info(
         f"Consolidation : {avant} lignes appel d'offres × lot → {df.height} ; "

@@ -1,15 +1,17 @@
 #### 2.18.0
 
-- Récupération des données d'appels d'offres en Open Data (BOAMP et JOUE)
+- Téléchargements des données d'appels d'offres du BOAMP (XML) et du JOUE (XML) (deao-processing)
+- Ajout des colonnes `ajoute_le` et `modification_ajoutee_le` afin d'horodater l'ajout de nouveaux marchés et modifications de marchés au dataset
 
 #### 2.17.0
 
 - Meilleure casse et accentuation des noms d'acheteurs et de titulaires issus de SIRENE (unités légales et établissements) ([#167](https://github.com/ColinMaudry/decp-processing/issues/167)).
 - Passage de Prefect 3.7.0 à 3.9.1
 - Invocation de serveurs éphémères pour le traitement ([#189](https://github.com/ColinMaudry/decp-processing/issues/189))
-- Correction du hook d'alerte email `notify_exception_by_email` : la définition dupliquée dans `decp_processing.py` (laissée par l'extraction vers `notify.py`) référençait des imports supprimés, et `notify.py` avait perdu le correctif d'envoi effectif (`asyncio.run`)
+- Correction du hook d'alerte email en cas d'erreur
 - Divers : migration des derniers usages de l'API polars 1 (`pl.count()`, `check_dtype`) vers polars 2, tests de jointures insensibles à l'ordre des lignes
 - Ajout des données d'EDF (mais beaucoup sont caviardées) ([#195](https://github.com/ColinMaudry/decp-processing/issues/195))
+- Compression de decp.csv de façon à éviter les time out lors de l'upload sur data.gouv.fr
 
 #### 2.16.0
 

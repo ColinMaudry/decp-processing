@@ -1,5 +1,6 @@
 import gzip
 import json
+from datetime import datetime, timezone
 
 import polars as pl
 import pytest
@@ -70,6 +71,41 @@ def test_generate_final_schema_suit_l_ordre_du_schema_de_base(tmp_path):
         attendus = [c["name"] for c in json.load(f)["fields"]]
 
     assert publies == attendus
+
+
+def test_generate_final_schema_publie_dates_utc_en_date_time(tmp_path):
+    """`ajoute_le` / `modification_ajoutee_le` (Datetime us UTC, issue #205) doivent
+    être publiées en `date-time` dans schema.json : le mapping polars doit connaître
+    le type (sinon KeyError) et schema_base.json doit déclarer les 2 champs en fin
+    (sinon absents de la fusion, qui suit le schéma de base), donc aussi présents
+    dans BASE_DF_COLUMNS."""
+    from src.config import BASE_DF_COLUMNS
+
+    lf = pl.LazyFrame(
+        {
+            "uid": ["x"],
+            "ajoute_le": pl.Series(
+                [datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)],
+                dtype=pl.Datetime("us", "UTC"),
+            ),
+            "modification_ajoutee_le": pl.Series(
+                [None], dtype=pl.Datetime("us", "UTC")
+            ),
+        }
+    )
+    assert lf.collect_schema()["ajoute_le"] == pl.Datetime("us", "UTC")
+
+    generate_final_schema(lf, output_dir=tmp_path)
+
+    with open(tmp_path / "schema.json", encoding="utf-8") as f:
+        champs = json.load(f)["fields"]
+    noms = [c["name"] for c in champs]
+    assert noms[-2:] == ["ajoute_le", "modification_ajoutee_le"]
+    types = {c["name"]: c["type"] for c in champs}
+    assert types["ajoute_le"] == "date-time"
+    assert types["modification_ajoutee_le"] == "date-time"
+    # BASE_DF_COLUMNS est lu depuis schema_base.json : les 2 colonnes en sont la fin
+    assert BASE_DF_COLUMNS[-2:] == ["ajoute_le", "modification_ajoutee_le"]
 
 
 def test_swap_dist_remplace_l_existant(tmp_path):

@@ -191,6 +191,7 @@ def generate_final_schema(lf, output_dir=DIST_DIR):
         "Int32": "integer",
         "Boolean": "boolean",
         "Date": "date",
+        "Datetime(time_unit='us', time_zone='UTC')": "date-time",
         "List(String)": "arrayt ",
     }
 

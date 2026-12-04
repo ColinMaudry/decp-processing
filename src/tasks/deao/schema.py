@@ -23,6 +23,8 @@ _DTYPES = {
     "boolean": pl.Boolean,
     "date": pl.Date,
     "datetime": pl.Datetime("us", "Europe/Paris"),
+    # UTC normalisé (issue #205) : distinct de "datetime" (Europe/Paris)
+    "datetime-utc": pl.Datetime("us", "UTC"),
     "array": pl.List(pl.String),
 }
 

@@ -520,6 +520,20 @@
       "description": "Lien vers le fichier de données ouvertes dont proviennent les données de ce marché public.",
       "short_title": null,
       "format": "uri"
+    },
+    {
+      "type": "date-time",
+      "name": "ajoute_le",
+      "title": "Ajouté le",
+      "description": "Date et heure (UTC) où l'identifiant du marché (uid) apparaît pour la première fois dans les données publiées.",
+      "short_title": "Ajouté le"
+    },
+    {
+      "type": "date-time",
+      "name": "modification_ajoutee_le",
+      "title": "Modification ajoutée le",
+      "description": "Date et heure (UTC) où cette version du marché apparaît pour la première fois dans les données publiées. Nulle pour la première version connue pour l'uid.",
+      "short_title": "Modif. ajoutée le"
     }
   ]
 }
