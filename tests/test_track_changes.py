@@ -478,3 +478,26 @@ def test_couples_dupliques_dans_reference_sans_multiplication(cle):
         }
     ).sort(["valeur"])
     assert_frame_equal(out.sort(["valeur"]), attendu)
+
+
+@pytest.mark.parametrize("cle", CLES_MODIF)
+def test_cle_de_modification_null_modification_egale_ajoute_le(cle):
+    """Sans clé de modification (ex. attribution sans dateNotification), pas
+    d'identité de version : modification_ajoutee_le = ajoute_le. Stable d'un run
+    à l'autre pour un uid connu (valeur reprise de la référence, pas run_ts),
+    run_ts pour un uid nouveau."""
+    out = _calculer(
+        cle,
+        _lf_courant(cle, [("u1", None), ("u1", "c1"), ("u3", None)]),
+        _lf_reference(cle),
+    )
+    attendu = pl.DataFrame(
+        {
+            "uid": ["u1", "u1", "u3"],
+            cle: [None, "c1", None],
+            "valeur": [0, 1, 2],
+            "ajoute_le": [REF_AJOUTE_U1, REF_AJOUTE_U1, RUN_TS],
+            "modification_ajoutee_le": [REF_AJOUTE_U1, REF_MODIF_C1, RUN_TS],
+        }
+    ).sort(["valeur"])
+    assert_frame_equal(out.sort(["valeur"]), attendu)

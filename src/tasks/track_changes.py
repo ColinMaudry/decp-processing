@@ -259,6 +259,11 @@ def ajouter_dates(
       **présence** de la clé dans la référence qui décide : un simple `coalesce`
       serait incorrect en migration (il mettrait `run_ts` sur les lignes connues,
       qui doivent garder null).
+    - Lignes sans clé de modification (cle_modif null, ex. attributions sans
+      dateNotification) : pas d'identité de version, le couple ne joint jamais.
+      `modification_ajoutee_le = ajoute_le` : la date d'arrivée de la ligne est
+      celle du marché (uid), stable d'un run à l'autre au lieu d'être
+      ré-estampée à chaque publication.
 
     `run_ts` est un datetime Python tz-aware (UTC), casté en `Datetime("us", "UTC")`.
     """
@@ -281,9 +286,15 @@ def ajouter_dates(
         .join(etat_modif, on=["uid", cle_modif], how="left")
         .with_columns(
             pl.coalesce([pl.col("_ref_ajoute_le"), run_lit]).alias("ajoute_le"),
-            pl.when(pl.col("_ref_connu").fill_null(False))
-            .then(pl.col("_ref_modification_ajoutee_le"))
-            .otherwise(run_lit)
+        )
+        .with_columns(
+            pl.when(pl.col(cle_modif).is_null())
+            .then(pl.col("ajoute_le"))
+            .otherwise(
+                pl.when(pl.col("_ref_connu").fill_null(False))
+                .then(pl.col("_ref_modification_ajoutee_le"))
+                .otherwise(run_lit)
+            )
             .alias("modification_ajoutee_le"),
         )
         .drop(["_ref_ajoute_le", "_ref_modification_ajoutee_le", "_ref_connu"])
