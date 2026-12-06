@@ -16,7 +16,7 @@ fonctions prennent et renvoient des `pl.LazyFrame`, compatibles `pl.scan_parquet
 """
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -40,9 +40,6 @@ DECP_DATAGOUV_PARQUET_RESOURCE_ID = "11cea8e8-df3e-4ed1-932b-781e2635e432"
 
 # Prefix S3 des parquets DECP publiés (clés : decp/<AAAA-MM-JJ>/decp.parquet/decp.parquet)
 DECP_S3_PREFIX = "decp/"
-
-# Date dans une clé S3 (decp/2026-11-24/...), repli LastModified sinon
-DATE_DANS_CLE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
 
 class ReferenceIndisponible(RuntimeError):
@@ -82,29 +79,26 @@ def http_telecharger(url: str, headers: dict, dest: Path) -> int:
         return reponse.status_code
 
 
-def _date_objet(key: str, obj: dict) -> datetime:
-    """Date de référence d'un objet S3 : date dans la clé, repli LastModified (UTC)."""
-    m = DATE_DANS_CLE.search(key)
-    if m:
-        return datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    last_modified = obj.get("LastModified")
-    if last_modified is None:
-        return datetime.min.replace(tzinfo=timezone.utc)
-    if last_modified.tzinfo is None:
-        last_modified = last_modified.replace(tzinfo=timezone.utc)
-    return last_modified
+# Clé d'un parquet DECP publié par le flow : decp/<AAAA-MM-JJ>/decp.parquet/decp.parquet
+# (publish_to_s3(file=..., prefix=f"decp/{DATE_NOW}/decp.parquet")). Les autres objets
+# sous decp/ (sauvegardes, vieux fichiers) ne sont pas des publications : leur
+# LastModified peut être plus récent que la date d'une vraie publication et les
+# faire élire à tort comme référence (décembre 2026 : decp/decp.parquet restauré,
+# uid obsolète, élu au détriment de la publication de la veille).
+CLE_PUBLICATION = re.compile(r"^decp/(\d{4}-\d{2}-\d{2})/decp\.parquet/decp\.parquet$")
 
 
 def _dernier_parquet_s3(client) -> str | None:
-    """Clé du parquet le plus récent sous decp/, ou None s'il n'y en a aucun."""
-    objets = {
-        key: obj
-        for key, obj in _list_objects(client, DECP_S3_PREFIX).items()
-        if key.endswith(".parquet")
-    }
-    if not objets:
+    """Clé de la dernière publication DECP sous decp/, ou None s'il n'y en a aucune."""
+    publications = [
+        key
+        for key in _list_objects(client, DECP_S3_PREFIX)
+        if CLE_PUBLICATION.match(key)
+    ]
+    if not publications:
         return None
-    return max(objets.items(), key=lambda item: _date_objet(item[0], item[1]))[0]
+    # Les clés ne diffèrent que par la date ISO : ordre lexicographique = chronologique
+    return max(publications)
 
 
 def _telecharger_reference_decp_s3(dest_dir: Path) -> Path:
@@ -273,13 +267,15 @@ def ajouter_dates(
     etat_uid = etat.select("uid", pl.col("ajoute_le").alias("_ref_ajoute_le")).unique(
         subset=["uid"], keep="first"
     )
-    # modification : un état par couple (uid, cle_modif)
+    # modification : un état par couple (uid, cle_modif). La référence publiée
+    # contient le même couple plusieurs fois (marchés multi-titulaires) : sans
+    # dédoublonnage, le left join multiplierait les lignes du run courant.
     etat_modif = etat.select(
         "uid",
         cle_modif,
         pl.col("modification_ajoutee_le").alias("_ref_modification_ajoutee_le"),
         pl.col("_connu").alias("_ref_connu"),
-    )
+    ).unique(subset=["uid", cle_modif], keep="first")
     return (
         lf.join(etat_uid, on="uid", how="left")
         .join(etat_modif, on=["uid", cle_modif], how="left")

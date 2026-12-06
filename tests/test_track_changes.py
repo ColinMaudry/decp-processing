@@ -133,21 +133,39 @@ def test_s3_ok_dernier_objet_retenu(fake_s3, fake_datagouv, tmp_path):
     assert fake_datagouv.appels == []  # pas de repli data.gouv.fr
 
 
-def test_s3_repli_lastmodified_quand_pas_de_date_dans_la_cle(
+def test_s3_ignorer_objets_hors_pattern_de_publication(
     fake_s3, fake_datagouv, tmp_path
 ):
+    """Seules les clés decp/<AAAA-MM-JJ>/decp.parquet/decp.parquet sont des
+    publications. Un objet hors pattern (ex. decp/decp.parquet restauré avec un
+    LastModified plus récent) ne doit jamais être élu comme référence : c'est ce
+    qui a fait choisir un vieux fichier à uid obsolète en décembre 2026."""
     fake_s3.objects = {
         "decp/2026-11-24/decp.parquet/decp.parquet": {
-            "Body": b"avec date dans la cle",
+            "Body": b"publication du 24",
             "LastModified": datetime(2026, 11, 24, tzinfo=UTC),
         },
         "decp/decp.parquet": {
-            "Body": b"sans date, LastModified plus recent",
+            "Body": b"leurre sans date dans la cle",
             "LastModified": datetime(2026, 11, 26, tzinfo=UTC),
+        },
+        "decp/decp_2026-06-01.parquet": {
+            "Body": b"autre leurre",
+            "LastModified": datetime(2026, 11, 25, tzinfo=UTC),
         },
     }
     chemin = track_changes.telecharger_reference_decp(tmp_path)
-    assert chemin.read_bytes() == b"sans date, LastModified plus recent"
+    assert chemin.read_bytes() == b"publication du 24"
+    assert fake_s3.telechargements == ["decp/2026-11-24/decp.parquet/decp.parquet"]
+
+
+def test_s3_sans_publication_repli_datagouv(fake_s3, fake_datagouv, tmp_path):
+    """Que des objets hors pattern sous decp/ = aucune publication : repli data.gouv.fr."""
+    fake_s3.objects = {"decp/decp.parquet": {"Body": b"leurre"}}
+    fake_datagouv.fichiers[REF_RESSOURCE] = b"reference publiee"
+    chemin = track_changes.telecharger_reference_decp(tmp_path)
+    assert chemin.read_bytes() == b"reference publiee"
+    assert fake_s3.telechargements == []
 
 
 def test_s3_ko_repli_datagouv(s3_en_panne, fake_datagouv, tmp_path):
@@ -434,3 +452,29 @@ def test_migration_reference_sans_colonnes_dates(cle):
     ).sort(["uid", cle])
     assert_frame_equal(out, attendu)
     assert out.schema["modification_ajoutee_le"] == DTYPE_UTC
+
+
+@pytest.mark.parametrize("cle", CLES_MODIF)
+def test_couples_dupliques_dans_reference_sans_multiplication(cle):
+    """La référence publiée contient le même couple (uid, clé de modification)
+    plusieurs fois (marchés multi-titulaires) : le left join ne doit pas
+    multiplier les lignes du run courant (x2.08 constaté en décembre 2026)."""
+    ref = pl.DataFrame(
+        {
+            "uid": ["u1", "u1", "u1"],
+            cle: ["c1", "c1", "c1"],
+            "ajoute_le": [REF_AJOUTE_U1, REF_AJOUTE_U1, REF_AJOUTE_U1],
+            "modification_ajoutee_le": [REF_MODIF_C1, REF_MODIF_C1, REF_MODIF_C1],
+        }
+    ).lazy()
+    out = _calculer(cle, _lf_courant(cle, [("u1", "c1"), ("u1", "c1")]), ref)
+    attendu = pl.DataFrame(
+        {
+            "uid": ["u1", "u1"],
+            cle: ["c1", "c1"],
+            "valeur": [0, 1],
+            "ajoute_le": [REF_AJOUTE_U1, REF_AJOUTE_U1],
+            "modification_ajoutee_le": [REF_MODIF_C1, REF_MODIF_C1],
+        }
+    ).sort(["valeur"])
+    assert_frame_equal(out.sort(["valeur"]), attendu)
