@@ -1,3 +1,8 @@
+##### 2.18.1
+
+- Correction d'un bug de duplication des données lié à #205
+- Les marchés sans date de notification ont `ajoute_le` égal à `modification_ajoutee_le`
+
 #### 2.18.0
 
 - Téléchargements des données d'appels d'offres du BOAMP (XML) et du JOUE (XML) (deao-processing)
