@@ -39,7 +39,7 @@
       "type": "string",
       "name": "acheteur_codePostal",
       "title": "Code postal de l'acheteur",
-      "description": "Code postal de l'adresse de l'acheteur indiquée dans l'avis ou sur la plateforme ; nul pour un acheteur étranger.",
+      "description": "Code postal de l'adresse de l'acheteur indiquée dans l'avis ou sur la plateforme. Nul pour un acheteur étranger.",
       "short_title": null
     },
     {
@@ -74,7 +74,7 @@
       "type": "number",
       "name": "montantEstime",
       "title": "Montant estimé",
-      "description": "Montant estimé hors-taxes de l'appel d'offres ou du lot, en euros, quand l'acheteur l'a renseigné.",
+      "description": "Montant estimé hors-taxes de l'appel d'offres ou du lot, en euros quand l'acheteur l'a renseigné.",
       "short_title": "Montant estimé"
     },
     {
@@ -96,7 +96,7 @@
       "type": "string",
       "name": "procedure",
       "title": "Procédure",
-      "description": "Le type de procédure de l'appel d'offres, selon les libellés de l'avis BOAMP.",
+      "description": "Le type de procédure de l'appel d'offres.",
       "short_title": null
     },
     {
@@ -118,7 +118,7 @@
       "name": "datePublicationInitiale",
       "title": "Date de publication initiale",
       "description": "Date de publication de l'avis initial, à défaut du plus ancien avis disponible.",
-      "short_title": "Date pub.",
+      "short_title": "Date pub. init.",
       "format": "default"
     },
     {
@@ -148,7 +148,7 @@
       "name": "lieuExecution_typeCode",
       "title": "Type code lieu exécution",
       "description": "Type du code du lieu d'exécution.",
-      "short_title": "Type lieu exécution"
+      "short_title": "Type lieu exéc."
     },
     {
       "type": "string",
@@ -217,7 +217,7 @@
       "type": "string",
       "name": "statut",
       "title": "Statut",
-      "description": "Statut de l'appel d'offres à la date du traitement. 'annule' si un avis d'annulation existe (pour une plateforme de profil d'acheteur, si la consultation a disparu de la plateforme avant sa date limite) ; 'pre-information' pour un avis de pré-information (seule date connue : la publication) ; sinon, si la date limite de réponse est renseignée : 'clos' si elle est passée, 'ouvert' sinon ; si elle est nulle : 'ouvert' si l'avis initial date de moins de 90 jours (DEAO_STATUT_DELAI_JOURS), 'clos' au-delà. Limite : un rectificatif legacy qui repousse la date limite ne la met pas à jour (texte libre), l'appel d'offres peut donc passer 'clos' à tort ; 'rectifie' et 'infosRectificatifs' permettent de le repérer.",
+      "description": "Statut de l'appel d'offres à la date du traitement. 'annule' si un avis d'annulation existe ou si la consultation a disparu avant sa date limite). 'pre-information' pour un avis de pré-information. Sinon, si la date limite de réponse est renseignée : 'clos' si elle est passée, 'ouvert' sinon. Si elle est nulle : 'ouvert' si l'avis initial date de moins de 90 jours (DEAO_STATUT_DELAI_JOURS), 'clos' au-delà.",
       "short_title": null,
       "enum": ["ouvert", "clos", "annule", "pre-information"]
     },
@@ -256,14 +256,14 @@
       "name": "urlReglementConsultation",
       "title": "URL du règlement de consultation",
       "description": "Adresse du règlement de consultation sur la plateforme de profil d'acheteur.",
-      "short_title": null,
+      "short_title": "Réglement consultation",
       "closed_only": true
     },
     {
       "type": "string",
       "name": "urlAvis",
       "title": "URL de l'avis",
-      "description": "Lien vers le dernier avis de la chaîne d'avis : boamp.fr pour la source boamp, ted.europa.eu pour la source joue.",
+      "description": "URL de l'avis d'appel d'offres.",
       "short_title": "Avis",
       "format": "uri"
     },
@@ -271,28 +271,28 @@
       "type": "boolean",
       "name": "considerationsSociales",
       "title": "Considérations sociales",
-      "description": "Vrai si l'appel d'offres comporte des considérations sociales ; nulle si la source ne la donne pas.",
+      "description": "Vrai si l'appel d'offres comporte des considérations sociales. Nulle si la source ne la donne pas.",
       "short_title": "Cons. sociales"
     },
     {
       "type": "boolean",
       "name": "considerationsEnvironnementales",
       "title": "Considérations environnementales",
-      "description": "Vrai si l'appel d'offres comporte des considérations environnementales ; nulle si la source ne la donne pas.",
+      "description": "Vrai si l'appel d'offres comporte des considérations environnementales. Nulle si la source ne la donne pas.",
       "short_title": "Cons. environnementales"
     },
     {
       "type": "boolean",
       "name": "marcheReserve",
       "title": "Marché réservé",
-      "description": "Vrai si le marché est réservé (ateliers protégés, structures d'insertion, ESS) ; nulle si la source ne la donne pas.",
+      "description": "Vrai si le marché est réservé (ateliers protégés, structures d'insertion, ESS). Nulle si la source ne la donne pas.",
       "short_title": null
     },
     {
       "type": "string",
       "name": "variantes",
       "title": "Variantes",
-      "description": "Position de l'acheteur sur les variantes : exigées, autorisées ou interdites ; nulle si la source ne la donne pas.",
+      "description": "Position de l'acheteur sur les variantes : exigées, autorisées ou interdites. Nulle si la source ne la donne pas.",
       "short_title": null,
       "enum": ["exigées", "autorisées", "interdites"]
     },
@@ -300,14 +300,14 @@
       "type": "boolean",
       "name": "groupementCommandes",
       "title": "Groupement de commandes",
-      "description": "Vrai si l'appel d'offres est passé dans le cadre d'un groupement de commandes ; nulle si la source ne la donne pas.",
+      "description": "Vrai si l'appel d'offres est passé dans le cadre d'un groupement de commandes. Nulle si la source ne la donne pas.",
       "short_title": null
     },
     {
       "type": "string",
       "name": "id",
       "title": "Identifiant appel d'offres",
-      "description": "Identifiant de l'appel d'offres au sein de sa source (sourceDataset), commun à tous ses lots : pour boamp, IDWEB de l'avis initial de la chaîne d'avis (à défaut, du plus ancien avis connu) ; pour joue, numéro de publication de l'avis initial (ex. 677195-2026) ; pour une plateforme de profil d'acheteur, identifiant de la consultation sur la plateforme.",
+      "description": "Identifiant de l'appel d'offres au sein de sa source (sourceDataset), commun à tous ses lots : pour le BOAMP, IDWEB de l'avis initial de la chaîne d'avis. Pour le JOUE, numéro de publication de l'avis initial (ex. 677195-2026). Pour une plateforme de profil d'acheteur, identifiant de la consultation sur la plateforme.",
       "short_title": "Identifiant AO"
     },
     {
