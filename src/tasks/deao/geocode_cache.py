@@ -20,8 +20,8 @@ from src.tasks.utils import s3_client
 
 CACHE_FILENAME = "adresse_geocode.parquet"
 
-# scrap_closed géocode depuis plusieurs fils (une plateforme par fil) : le cycle
-# lecture S3 → géocodage → écriture → téléversement ne doit pas s'entrelacer.
+# scrap_appels_doffres_closed géocode depuis plusieurs fils (une plateforme par fil) :
+# le cycle lecture S3 → géocodage → écriture → téléversement ne doit pas s'entrelacer.
 _VERROU_CACHE = threading.Lock()
 
 ADRESSE_GEOCODE_SCHEMA = {

@@ -1,8 +1,10 @@
 # ruff: noqa: F811
 import importlib
+from datetime import date
 
 import polars as pl
 import pytest
+from prefect.exceptions import ParameterTypeError
 
 from src import config
 from src.config import SourceDeao
@@ -10,7 +12,7 @@ from src.tasks.deao.schema import published_schema
 from src.tasks.scrap.deao.erreurs import ScrapPartiel
 from tests.deao_fakes import fake_datagouv  # noqa: F401
 
-flow_module = importlib.import_module("src.flows.scrap_closed")
+flow_module = importlib.import_module("src.flows.scrap_appels_doffres_closed")
 
 REGISTRE = (
     SourceDeao("plateforme_a", "A", False, "res-a", 1),
@@ -39,7 +41,7 @@ def env(monkeypatch, tmp_path, fake_datagouv):
     executes = []
 
     def scraper(code):
-        def f(jour):
+        def f(jour, debut):
             executes.append(code)
             return _lignes(code)
 
@@ -53,7 +55,7 @@ def env(monkeypatch, tmp_path, fake_datagouv):
 def test_sans_scraper_lance_traitement(env, monkeypatch):
     publication, appels, executes, _ = env
     monkeypatch.setattr(config, "DEAO_REGISTRE", (REGISTRE[2],))
-    flow_module.scrap_closed(run_date="2026-10-15")
+    flow_module.scrap_appels_doffres_closed(run_date="2026-10-15")
     assert appels == ["2026-10-15"]
     assert publication.publies == []
     assert executes == []
@@ -67,12 +69,12 @@ def test_deux_scrapers_dont_un_en_erreur(env, monkeypatch):
         (REGISTRE[0], SourceDeao("plateforme_b", "B", False, "res-b", 1)),
     )
 
-    def casse(jour):
+    def casse(jour, debut):
         raise ValueError("boum")
 
     scrapers["plateforme_b"] = casse
     with pytest.raises(RuntimeError, match="plateforme_b"):
-        flow_module.scrap_closed(run_date="2026-10-15")
+        flow_module.scrap_appels_doffres_closed(run_date="2026-10-15")
     assert [p[1] for p in publication.publies] == ["res-a"]
     assert appels == ["2026-10-15"]
 
@@ -80,7 +82,7 @@ def test_deux_scrapers_dont_un_en_erreur(env, monkeypatch):
 def test_solo_seulement_les_listes(env, monkeypatch):
     publication, appels, executes, _ = env
     monkeypatch.setattr(config, "SOLO_DEAO_SCRAPS", ["", "plateforme_b"])
-    flow_module.scrap_closed()
+    flow_module.scrap_appels_doffres_closed()
     assert executes == ["plateforme_b"]
     assert publication.publies == []
     assert appels == [None]
@@ -88,11 +90,11 @@ def test_solo_seulement_les_listes(env, monkeypatch):
 
 def test_scraper_schema_non_conforme(env, monkeypatch):
     publication, appels, _, scrapers = env
-    scrapers["plateforme_a"] = lambda jour: _lignes("plateforme_a").drop(
+    scrapers["plateforme_a"] = lambda jour, debut: _lignes("plateforme_a").drop(
         "sourceDataset"
     )
     with pytest.raises(RuntimeError, match="plateforme_a"):
-        flow_module.scrap_closed()
+        flow_module.scrap_appels_doffres_closed()
     assert publication.publies == []
     assert appels == [None]
 
@@ -101,7 +103,7 @@ def test_code_sans_scraper(env, monkeypatch):
     _, appels, _, scrapers = env
     del scrapers["plateforme_a"]
     with pytest.raises(RuntimeError, match="plateforme_a"):
-        flow_module.scrap_closed()
+        flow_module.scrap_appels_doffres_closed()
     assert appels == [None]
 
 
@@ -111,7 +113,7 @@ def test_sous_minimum_non_publie(env, monkeypatch):
         config, "DEAO_REGISTRE", (SourceDeao("plateforme_a", "A", False, "res-a", 5),)
     )
     with pytest.raises(RuntimeError, match="plateforme_a"):
-        flow_module.scrap_closed()
+        flow_module.scrap_appels_doffres_closed()
     assert publication.publies == []
     assert appels == [None]
 
@@ -125,18 +127,18 @@ def test_echec_publication_d_un_scraper_non_bloquant(env, monkeypatch):
     )
     publication.echecs_publication.add("res-a")
     with pytest.raises(RuntimeError, match="plateforme_a"):
-        flow_module.scrap_closed(run_date="2026-10-15")
+        flow_module.scrap_appels_doffres_closed(run_date="2026-10-15")
     assert [p[1] for p in publication.publies] == ["res-a", "res-b"]
     assert appels == ["2026-10-15"]
 
 
 def test_scraper_avec_autre_source_dataset_non_publie(env):
     publication, appels, _, scrapers = env
-    scrapers["plateforme_a"] = lambda jour: pl.concat(
+    scrapers["plateforme_a"] = lambda jour, debut: pl.concat(
         [_lignes("plateforme_a"), _lignes("boamp", 1)]
     )
     with pytest.raises(RuntimeError, match="plateforme_a"):
-        flow_module.scrap_closed()
+        flow_module.scrap_appels_doffres_closed()
     assert publication.publies == []
     assert appels == [None]
 
@@ -164,24 +166,24 @@ def test_scraper_execute_dans_le_contexte_du_flow(env, monkeypatch):
 
     publication, _, _, scrapers = env
 
-    def avec_logger(jour):
+    def avec_logger(jour, debut):
         get_run_logger().info("journal du scraper")
         return _lignes("plateforme_a")
 
     scrapers["plateforme_a"] = avec_logger
-    flow_module.scrap_closed(run_date="2026-10-15")
+    flow_module.scrap_appels_doffres_closed(run_date="2026-10-15")
     assert [p[1] for p in publication.publies] == ["res-a"]
 
 
 def test_scraper_partiel_publie_puis_echoue(env):
     publication, appels, _, scrapers = env
 
-    def partiel(jour):
+    def partiel(jour, debut):
         raise ScrapPartiel("dépôt S3 des DCE en échec", _lignes("plateforme_a"))
 
     scrapers["plateforme_a"] = partiel
     with pytest.raises(RuntimeError, match="plateforme_a : dépôt S3 des DCE en échec"):
-        flow_module.scrap_closed(run_date="2026-10-15")
+        flow_module.scrap_appels_doffres_closed(run_date="2026-10-15")
     assert [p[1] for p in publication.publies] == ["res-a"]
     assert appels == ["2026-10-15"]
 
@@ -204,3 +206,25 @@ def test_scrapers_du_registre_aws():
     scrapers = scrapers_du_registre(registre)
     assert set(scrapers) == {"www.marches-publics.info"}
     assert callable(scrapers["www.marches-publics.info"])
+
+
+def test_mode_transmet_le_debut_de_periode(env):
+    _, _, _, scrapers = env
+    debuts = []
+
+    def note(jour, debut):
+        debuts.append(debut)
+        return _lignes("plateforme_a")
+
+    scrapers["plateforme_a"] = note
+    flow_module.scrap_appels_doffres_closed(run_date="2026-10-15")
+    flow_module.scrap_appels_doffres_closed(run_date="2026-10-15", mode="month")
+    flow_module.scrap_appels_doffres_closed(run_date="2026-10-15", mode="all")
+    assert debuts == [date(2026, 10, 8), date(2026, 10, 1), None]
+
+
+def test_mode_inconnu_refuse(env):
+    _, appels, executes, _ = env
+    with pytest.raises(ParameterTypeError):
+        flow_module.scrap_appels_doffres_closed(mode="year")
+    assert executes == [] and appels == []

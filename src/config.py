@@ -433,6 +433,11 @@ else:
     SOLO_DEAO_SCRAPS = []
 ALL_CONFIG["SOLO_DEAO_SCRAPS"] = SOLO_DEAO_SCRAPS
 
+# Période de scrap_appels_doffres_closed lancé par run_flow.py : week (défaut), month,
+# all. Les déploiements passent le paramètre `mode` du flow.
+DEAO_SCRAPING_MODE = os.getenv("DEAO_SCRAPING_MODE", "week")
+ALL_CONFIG["DEAO_SCRAPING_MODE"] = DEAO_SCRAPING_MODE
+
 
 @dataclass(frozen=True)
 class SourceDeao:
@@ -444,7 +449,8 @@ class SourceDeao:
     skip: bool = False
     # Racine du site d'une plateforme (dédoublonnage BOAMP ↔ plateformes)
     url_base: str | None = None
-    # Logiciel de la plateforme scrapée par scrap_closed (seul connu : "atexo")
+    # Logiciel de la plateforme scrapée par scrap_appels_doffres_closed
+    # (seul connu : "atexo")
     plateforme: str | None = None
 
 

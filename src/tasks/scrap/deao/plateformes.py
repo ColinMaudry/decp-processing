@@ -47,7 +47,7 @@ def charger_referentiels() -> tuple[pl.LazyFrame, pl.LazyFrame, pl.DataFrame]:
 
 def referentiels_enrichissement() -> tuple[pl.LazyFrame, pl.LazyFrame, pl.DataFrame]:
     """Référentiels d'enrichissement ; SIRENE du mois absent : prétraitement, comme
-    scrap_open."""
+    scrap_appels_doffres_open."""
     with _VERROU_SIRENE:
         if not config.SIRENE_DATA_DIR.exists():
             get_logger(level=config.LOG_LEVEL).info(
@@ -160,6 +160,15 @@ def annulations_du_passage(
     return annulees, ouvertes.len()
 
 
+def controlee_expr(publiees_depuis: date | None) -> pl.Expr:
+    """Consultations dont la liste lue permet de constater la disparition : toutes, ou
+    celles mises en ligne depuis `publiees_depuis` quand la liste est filtrée sur la
+    date de parution (date de mise en ligne inconnue : non contrôlée)."""
+    if publiees_depuis is None:
+        return pl.lit(True)
+    return pl.col("datePublicationInitiale") >= pl.lit(publiees_depuis)
+
+
 def fusionner(
     precedent: pl.DataFrame,
     nouvelles: pl.DataFrame,
@@ -168,12 +177,15 @@ def fusionner(
     complete: bool,
     delai_jours: int = DEAO_STATUT_DELAI_JOURS,
     instant: datetime | None = None,
+    publiees_depuis: date | None = None,
 ) -> pl.DataFrame:
     """Remplace les lignes des consultations relues, garde les autres et recalcule le statut.
 
     `instant` : moment de la lecture de la liste (défaut : fin de la journée `today`) ;
     une date limite passée à cet instant, même plus tôt dans la journée, clôt la
-    consultation au lieu de l'annuler."""
+    consultation au lieu de l'annuler. `publiees_depuis` : la liste ne couvre que les
+    consultations mises en ligne depuis cette date ; les plus anciennes absentes ne
+    sont pas annulées (une consultation déjà annulée le reste)."""
     if instant is None:
         instant = _fin_de_journee(today)
     precedent = _conformer(precedent)
@@ -196,9 +208,13 @@ def fusionner(
     )
     vu = pl.col("id").is_in(list(ids_vus))
     # Jamais « annule » sans date limite : dans le doute, on n'annule pas.
-    annule = (pl.lit(complete) & limite.is_not_null() & ~echue & (prec != "clos")) | (
-        prec == "annule"
-    )
+    annule = (
+        pl.lit(complete)
+        & controlee_expr(publiees_depuis)
+        & limite.is_not_null()
+        & ~echue
+        & (prec != "clos")
+    ) | (prec == "annule")
     df = df.with_columns(
         pl.when(~vu & annule.fill_null(False))
         .then(pl.lit("annule"))

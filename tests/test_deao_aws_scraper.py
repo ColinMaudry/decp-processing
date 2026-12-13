@@ -74,8 +74,8 @@ class FauxClient:
         self.appels: list[tuple[str, str]] = []
         self.ferme = False
 
-    def rechercher(self):
-        self.appels.append(("rechercher", ""))
+    def rechercher(self, parution=""):
+        self.appels.append(("rechercher", parution))
         n = len(self.avis)
         return ResultatRecherche(
             avis=list(self.avis),
@@ -147,8 +147,10 @@ def _publier(datagouv, resource_id, df):
     datagouv.fichiers[resource_id] = buf.getvalue()
 
 
-def _lancer(client):
-    return scraper.scraper_aws(CODE, client_factory=lambda url_base: client)(TODAY)
+def _lancer(client, debut=None):
+    return scraper.scraper_aws(CODE, client_factory=lambda url_base: client)(
+        TODAY, debut
+    )
 
 
 def _premier(env):
@@ -358,6 +360,53 @@ def test_trop_de_consultations_a_verifier_aucune_annulation(env, monkeypatch):
     assert set(df.filter(pl.col("id") == A1)["statut"]) == {"ouvert"}
 
 
+def _republier(env, premier, **colonnes):
+    datagouv, _, _ = env
+    _publier(datagouv, "res-aws", premier.with_columns(**colonnes))
+
+
+def test_periode_annule_seulement_les_consultations_de_la_fenetre(env, monkeypatch):
+    premier = _premier(env)
+    monkeypatch.setattr(scraper, "_aujourdhui", lambda: TODAY)
+    _republier(
+        env,
+        premier,
+        datePublicationInitiale=pl.when(pl.col("id") == A1)
+        .then(pl.lit(date(2026, 10, 1)))
+        .otherwise(pl.lit(date(2026, 11, 12))),
+    )
+    # Liste filtrée sur 8 jours : A1 (ancienne) et A2 (récente) absentes, pages en 404.
+    client = FauxClient([])
+    client.pages.clear()
+    df = _lancer(client, date(2026, 11, 7))
+    assert client.appels[0] == ("rechercher", " < 8")
+    assert dict(zip(df["id"], df["statut"])) == {A1: "ouvert", A2: "annule"}
+    # A1, hors fenêtre, n'est pas vérifiée.
+    assert ("page_avis", f"/Annonces/MPI-pub-{A1}.htm") not in client.appels
+
+
+def test_periode_garde_une_consultation_deja_annulee(env, monkeypatch):
+    premier = _premier(env)
+    monkeypatch.setattr(scraper, "_aujourdhui", lambda: TODAY)
+    _republier(
+        env,
+        premier,
+        statut=pl.when(pl.col("id") == A1)
+        .then(pl.lit("annule"))
+        .otherwise(pl.col("statut")),
+        datePublicationInitiale=pl.lit(date(2026, 10, 1)),
+    )
+    df = _lancer(FauxClient([]), date(2026, 11, 7))
+    assert dict(zip(df["id"], df["statut"])) == {A1: "annule", A2: "ouvert"}
+
+
+def test_periode_plus_ancienne_que_30_jours_sans_filtre(env, monkeypatch):
+    monkeypatch.setattr(scraper, "_aujourdhui", lambda: TODAY)
+    client = FauxClient([_liste(A1)])
+    _lancer(client, date(2026, 10, 1))
+    assert client.appels[0] == ("rechercher", "")
+
+
 def test_page_avis_en_erreur_nouvelle_ignoree(env):
     client = FauxClient([_liste(A1), _liste(A2)])
     client.pages[f"/Annonces/MPI-pub-{A1}.htm"] = "<html><body></body></html>"
@@ -468,9 +517,9 @@ def test_depot_s3_verifie_avant_la_recherche(env, monkeypatch):
     client = FauxClient([_liste(A1)])
     original = client.rechercher
 
-    def rechercher():
+    def rechercher(parution):
         ordre.append("rechercher")
-        return original()
+        return original(parution)
 
     client.rechercher = rechercher
     _lancer(client)

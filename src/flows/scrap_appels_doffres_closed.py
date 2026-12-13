@@ -1,4 +1,5 @@
-"""Flow scrap_closed : scrapers de plateformes fermées, puis traitement (issue #178)."""
+"""Flow scrap_appels_doffres_closed : scrapers de plateformes fermées, puis traitement
+(issue #178)."""
 
 import contextvars
 from datetime import date
@@ -11,7 +12,7 @@ from src.config import LOG_LEVEL, MAX_PREFECT_WORKERS
 from src.flows.deao_processing import deao_processing
 from src.tasks.deao.schema import published_schema
 from src.tasks.deao.sources_publiees import ecrire_et_publier, publication_autorisee
-from src.tasks.scrap.deao.contrat import SCRAPERS
+from src.tasks.scrap.deao.contrat import SCRAPERS, Mode, debut_periode
 from src.tasks.scrap.deao.erreurs import ScrapPartiel
 from src.tasks.utils import get_logger, run_in_pool
 
@@ -27,10 +28,15 @@ def _codes_a_executer() -> list[str]:
 
 
 @flow(log_prints=True)
-def scrap_closed(run_date: str | None = None) -> None:
+def scrap_appels_doffres_closed(
+    run_date: str | None = None, mode: Mode = "week"
+) -> None:
+    """`mode` : consultations en cours mises en ligne depuis 7 jours (`week`), depuis
+    le 1er du mois (`month`) ou toutes (`all`) ; voir `contrat.debut_periode`."""
     logger = get_logger(level=LOG_LEVEL)
-    logger.info("🚀  Début du flow scrap_closed")
+    logger.info(f"🚀  Début du flow scrap_appels_doffres_closed (mode {mode})")
     today = date.fromisoformat(run_date) if run_date else date.today()
+    debut = debut_periode(mode, today)
     entrees = {e.code: e for e in config.DEAO_REGISTRE}
     codes = _codes_a_executer()
     erreurs: dict[str, str] = {}
@@ -51,7 +57,7 @@ def scrap_closed(run_date: str | None = None) -> None:
 
     def executer(code: str) -> pl.DataFrame:
         try:
-            return contextes[code].run(SCRAPERS[code], today)
+            return contextes[code].run(SCRAPERS[code], today, debut)
         except ScrapPartiel as e:
             logger.error(f"❌ Échec partiel du scraper {code} : {e}")
             partiels[code] = str(e)
@@ -103,5 +109,5 @@ def scrap_closed(run_date: str | None = None) -> None:
 
     if erreurs:
         detail = " ; ".join(f"{c} : {m}" for c, m in erreurs.items())
-        raise RuntimeError(f"scrap_closed en échec pour : {detail}.")
-    logger.info("☑️  Fin du flow scrap_closed.")
+        raise RuntimeError(f"scrap_appels_doffres_closed en échec pour : {detail}.")
+    logger.info("☑️  Fin du flow scrap_appels_doffres_closed.")

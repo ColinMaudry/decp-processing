@@ -110,8 +110,13 @@ def _collecter(
     precedent: pl.DataFrame,
     dossier_tmp: Path,
     stats: Counter,
+    debut: date | None,
 ) -> tuple[list[ConsultationListe], int | None, list[dict]]:
-    """Consultations lues, nombre annoncé (None si inconnu) et lignes rafraîchies."""
+    """Consultations lues, nombre annoncé (None si inconnu) et lignes rafraîchies.
+
+    La liste est toujours lue en entier (annulations). `debut` : seules les
+    consultations nouvelles, modifiées (date limite, nombre de lots) ou mises en ligne
+    depuis `debut` sont relues ; les autres gardent leurs lignes précédentes."""
     code = entree.code
     logger = get_logger(level=config.LOG_LEVEL)
     try:
@@ -147,6 +152,14 @@ def _collecter(
             couper_archivage(e)
     lignes: list[dict] = []
     for c in consultations:
+        if (
+            debut is not None
+            and c.ref_cons in connus
+            and c.ref_cons not in a_relire
+            and c.date_mise_en_ligne < debut
+        ):
+            stats["hors_periode"] += 1
+            continue
         try:
             detail = client.detail(c.ref_cons, c.org_cons)
             if c.nombre_lots > 0 and c.ref_cons in a_relire:
@@ -191,7 +204,10 @@ def _collecter(
 
 
 def _passage(
-    code: str, today: date, client_factory: Callable[[str], ClientAtexo]
+    code: str,
+    today: date,
+    debut: date | None,
+    client_factory: Callable[[str], ClientAtexo],
 ) -> pl.DataFrame:
     logger = get_logger(level=config.LOG_LEVEL)
     entree = next((e for e in config.DEAO_REGISTRE if e.code == code), None)
@@ -214,7 +230,7 @@ def _passage(
     instant = instant_du_passage(today)
     try:
         consultations, annoncees, lignes = _collecter(
-            client, entree, precedent, dossier_tmp, stats
+            client, entree, precedent, dossier_tmp, stats, debut
         )
     finally:
         client.close()
@@ -266,7 +282,8 @@ def _passage(
     logger.info(
         f"{code} : {len(consultations)} consultations lues / {annoncees} annoncées"
         f"{'' if complete else ' (recherche incomplète ou trop courte : aucune annulation)'}"
-        f", {stats['rafraichies']} rafraîchies ; {stats['dce_deposes']} DCE déposés "
+        f", {stats['rafraichies']} rafraîchies, {stats['hors_periode']} hors période "
+        f"(depuis {debut or 'toujours'}) ; {stats['dce_deposes']} DCE déposés "
         f"({stats['dce_octets'] / 1e6:.1f} Mo) ; erreurs : {stats['detail_en_erreur']} "
         f"détail, {stats['lignes_en_erreur']} lignes, {stats['dce_en_erreur']} DCE, {stats['geocodage_en_erreur']} géocodage ; "
         f"procédures inconnues : {inconnues or 'aucune'} ; {df.height} lignes, "
@@ -285,11 +302,11 @@ def _passage(
 
 def scraper_atexo(
     code: str, client_factory: Callable[[str], ClientAtexo] = ClientAtexo
-) -> Callable[[date], pl.DataFrame]:
+) -> Callable[[date, date | None], pl.DataFrame]:
     """Scraper de la plateforme `code` du registre (aucun accès au registre, au réseau
     ni à S3 avant l'appel)."""
 
-    def scraper(today: date) -> pl.DataFrame:
-        return _passage(code, today, client_factory)
+    def scraper(today: date, debut: date | None) -> pl.DataFrame:
+        return _passage(code, today, debut, client_factory)
 
     return scraper

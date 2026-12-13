@@ -114,8 +114,10 @@ def env(monkeypatch, tmp_path, fake_datagouv):
     return fake_datagouv, s3, tmp_path
 
 
-def _lancer(client):
-    return scraper.scraper_atexo(CODE, client_factory=lambda url_base: client)(TODAY)
+def _lancer(client, debut=None):
+    return scraper.scraper_atexo(CODE, client_factory=lambda url_base: client)(
+        TODAY, debut
+    )
 
 
 def _publier(datagouv, resource_id, df):
@@ -341,6 +343,42 @@ def test_disparue_avant_date_limite_annulee(env):
     _publier(datagouv, "res-megalis", premier)
     df = _lancer(FauxClient([_cons("1")]))
     assert dict(zip(df["id"], df["statut"])) == {"1": "ouvert", "2": "annule"}
+
+
+def test_periode_ne_relit_que_la_fenetre(env):
+    datagouv, _, _ = env
+    ancienne = dict(date_mise_en_ligne=date(2026, 10, 1))
+    connues = [
+        _cons("ancienne", **ancienne),
+        _cons("recente", date_mise_en_ligne=date(2026, 11, 10)),
+        _cons("modifiee", **ancienne),
+        _cons("disparue", **ancienne),
+    ]
+    premier = _lancer(FauxClient(connues))
+    _publier(datagouv, "res-megalis", premier)
+    autre_limite = FUTUR.replace(day=2)
+    client = FauxClient(
+        [
+            _cons("ancienne", **ancienne, intitule="Changé hors période"),
+            _cons("recente", date_mise_en_ligne=date(2026, 11, 10)),
+            _cons("modifiee", **ancienne, date_limite=autre_limite),
+            _cons("nouvelle", **ancienne),
+        ]
+    )
+    df = _lancer(client, date(2026, 11, 6))
+    relues = [ref for appel, ref in client.appels if appel == "detail"]
+    assert sorted(relues) == ["modifiee", "nouvelle", "recente"]
+    # Hors période : lignes précédentes ; liste complète : la disparue est annulée.
+    assert df.filter(pl.col("id") == "ancienne")["objet"].to_list() == (
+        premier.filter(pl.col("id") == "ancienne")["objet"].to_list()
+    )
+    assert dict(zip(df["id"], df["statut"])) == {
+        "ancienne": "ouvert",
+        "recente": "ouvert",
+        "modifiee": "ouvert",
+        "nouvelle": "ouvert",
+        "disparue": "annule",
+    }
 
 
 def test_sirene_absent_lance_preprocess(env, monkeypatch, tmp_path):

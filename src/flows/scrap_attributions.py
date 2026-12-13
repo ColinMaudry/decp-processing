@@ -19,7 +19,7 @@ from src.tasks.utils import get_logger, print_all_config
 
 
 @flow(log_prints=True)
-def scrap(target: str, mode: str, month=None, year=None):
+def scrap_attributions(target: str, mode: str, month=None, year=None):
     logger = get_logger(level=LOG_LEVEL)
 
     print_all_config()
@@ -75,7 +75,7 @@ def scrap(target: str, mode: str, month=None, year=None):
     elif mode == "all":
         current_year = int(current_year)
         for year in reversed(range(2018, current_year + 1)):
-            scrap(target=target, mode="year", year=str(year))
+            scrap_attributions(target=target, mode="year", year=str(year))
 
     else:
         logger.error("Mauvaise configuration")

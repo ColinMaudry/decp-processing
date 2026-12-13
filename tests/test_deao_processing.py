@@ -9,7 +9,7 @@ import pytest
 
 from src import config
 from src.flows.deao_processing import deao_processing
-from src.flows.scrap_open import selection_publiee
+from src.flows.scrap_appels_doffres_open import selection_publiee
 from src.tasks.deao.report import lignes_rapport_sources
 from src.tasks.deao.schema import open_schema, published_schema
 from src.tasks.track_changes import DTYPE_DATE_UTC
@@ -181,9 +181,9 @@ def test_identifiant_vide_sans_publication_ok(fake_datagouv, env):
 
 
 def test_lecture_independante_de_deao_sources(fake_datagouv, env):
-    from src.flows import scrap_open
+    from src.flows import scrap_appels_doffres_open
 
-    env.monkeypatch.setattr(scrap_open, "DEAO_SOURCES", ("boamp",))
+    env.monkeypatch.setattr(scrap_appels_doffres_open, "DEAO_SOURCES", ("boamp",))
     env.monkeypatch.setattr(config, "DEAO_SOURCES", ("boamp",), raising=False)
     deao_processing()
     closed = pl.read_parquet(env.dist / "closed" / "deao.parquet")

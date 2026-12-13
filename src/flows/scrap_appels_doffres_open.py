@@ -1,4 +1,5 @@
-"""Flow scrap_open : appels d'offres consolidés, enrichis et publiés (issue #178)."""
+"""Flow scrap_appels_doffres_open : appels d'offres consolidés, enrichis et publiés
+(issue #178)."""
 
 from collections import Counter
 from datetime import date
@@ -70,9 +71,9 @@ def _geocoder_tolerant(today: date, stats: Counter):
 
 
 @flow(log_prints=True)
-def scrap_open(run_date: str | None = None) -> None:
+def scrap_appels_doffres_open(run_date: str | None = None) -> None:
     logger = get_logger(level=LOG_LEVEL)
-    logger.info("🚀  Début du flow scrap_open")
+    logger.info("🚀  Début du flow scrap_appels_doffres_open")
     print_all_config()
 
     if not DEAO_SOURCES:
@@ -173,4 +174,4 @@ def scrap_open(run_date: str | None = None) -> None:
     if causes:
         raise RuntimeError(" ; ".join(causes) + ".")
 
-    logger.info("☑️  Fin du flow scrap_open.")
+    logger.info("☑️  Fin du flow scrap_appels_doffres_open.")

@@ -40,6 +40,7 @@ from src.tasks.scrap.deao.aws.client import (
     ClientAws,
     ResultatRecherche,
     SiteIndisponible,
+    filtre_parution,
     url_rc_plateforme,
 )
 from src.tasks.scrap.deao.aws.lignes import lignes_avis
@@ -49,6 +50,7 @@ from src.tasks.scrap.deao.plateformes import (
     FUSEAU,
     SEUIL_ANNULATIONS,
     annulations_du_passage,
+    controlee_expr,
     dictionnaire_partage,
     fusionner,
     instant_du_passage,
@@ -271,15 +273,17 @@ def _collecter(
     precedent: pl.DataFrame,
     dossier_tmp: Path,
     stats: Counter,
+    parution: str,
 ) -> tuple[ResultatRecherche, list[dict], dict[str, str]]:
-    """Résultat de la recherche, lignes des consultations relues ou reconstruites et
-    URL des RC rattrapés (consultations non relues, lignes précédentes gardées)."""
+    """Résultat de la recherche (champ `dateParution` = `parution`), lignes des
+    consultations relues ou reconstruites et URL des RC rattrapés (consultations non
+    relues, lignes précédentes gardées)."""
     code = entree.code
     logger = get_logger(level=config.LOG_LEVEL)
     # Contrôle du dépôt S3 avant la recherche (une heure de lecture du site sinon
     # perdue pour apprendre que S3 refuse les dépôts).
     passage = _Passage(client, entree, dossier_tmp, stats)
-    resultat = client.rechercher()
+    resultat = client.rechercher(parution)
     etat = _etat_precedent(precedent)
     relire = a_relire(resultat.avis, etat)
     reconstruire = config.DEAO_AWS_RELIRE_ARCHIVE
@@ -330,15 +334,20 @@ def _collecter(
 
 
 def _annulations_a_verifier(
-    precedent: pl.DataFrame, ids_vus: set[str], instant: datetime
+    precedent: pl.DataFrame,
+    ids_vus: set[str],
+    instant: datetime,
+    publiees_depuis: date | None,
 ) -> list[tuple[str, str | None]]:
     """(IDM, n° du dernier avis) des consultations que `fusionner` annulerait : connues,
-    ni closes ni annulées, absentes de la liste, à date limite future à `instant`."""
+    ni closes ni annulées, absentes de la liste, à date limite future à `instant` et
+    mises en ligne depuis `publiees_depuis` (None : toutes)."""
     if not precedent.height:
         return []
     limite = pl.col("dateLimiteReponse")
     candidats = precedent.filter(
-        ~pl.col("id").is_in(list(ids_vus))
+        controlee_expr(publiees_depuis)
+        & ~pl.col("id").is_in(list(ids_vus))
         & ~pl.col("statut").is_in(["annule", "clos"])
         & limite.is_not_null()
         & (
@@ -388,14 +397,17 @@ def _verifier_annulations(
     ids_vus: set[str],
     complete: bool,
     instant: datetime,
+    publiees_depuis: date | None,
     stats: Counter,
 ) -> tuple[set[str], bool]:
     """Relit la page d'avis des consultations ouvertes absentes de la liste avant de
     les laisser annuler : une page en ligne à date limite future les garde (lignes
-    précédentes conservées). Renvoie (ids vus, complétude) à passer à `fusionner`."""
+    précédentes conservées). Renvoie (ids vus, complétude) à passer à `fusionner`.
+    `publiees_depuis` : seules celles mises en ligne depuis cette date sont candidates
+    (liste filtrée sur la date de parution)."""
     if not complete:
         return ids_vus, complete
-    candidats = _annulations_a_verifier(precedent, ids_vus, instant)
+    candidats = _annulations_a_verifier(precedent, ids_vus, instant, publiees_depuis)
     if len(candidats) > MAX_VERIFICATIONS_ANNULATION:
         get_logger(level=config.LOG_LEVEL).warning(
             f"{code} : {len(candidats)} consultations ouvertes absentes de la liste "
@@ -413,8 +425,16 @@ def _verifier_annulations(
     return vus, complete
 
 
+def _aujourdhui() -> date:
+    """Date réelle à Paris : les fenêtres `dateParution` du site en dépendent."""
+    return datetime.now(FUSEAU).date()
+
+
 def _passage(
-    code: str, today: date, client_factory: Callable[[str], ClientAws]
+    code: str,
+    today: date,
+    debut: date | None,
+    client_factory: Callable[[str], ClientAws],
 ) -> pl.DataFrame:
     logger = get_logger(level=config.LOG_LEVEL)
     entree = next((e for e in config.DEAO_REGISTRE if e.code == code), None)
@@ -434,9 +454,10 @@ def _passage(
     client = client_factory(entree.url_base)
     # Instant de lecture de la liste : une date limite passée à cet instant clôt.
     instant = instant_du_passage(today)
+    parution, publiees_depuis = filtre_parution(debut, _aujourdhui())
     try:
         resultat, lignes, rc_rattrapes = _collecter(
-            client, entree, precedent, dossier_tmp, stats
+            client, entree, precedent, dossier_tmp, stats, parution
         )
         ids_vus, complete = _verifier_annulations(
             client,
@@ -445,6 +466,7 @@ def _passage(
             {a.idm for a in resultat.avis},
             resultat.complete,
             instant,
+            publiees_depuis,
             stats,
         )
     finally:
@@ -479,6 +501,7 @@ def _passage(
         complete,
         config.DEAO_STATUT_DELAI_JOURS,
         instant,
+        publiees_depuis,
     )
 
     annulees, ouvertes = annulations_du_passage(precedent, df)
@@ -495,7 +518,9 @@ def _passage(
     }
     avec_siret = df["acheteur_id"].is_not_null().sum()
     logger.info(
-        f"{code} : {len(resultat.avis)} consultations lues (IDM), "
+        f"{code} (dateParution {parution.strip() or 'toutes'}, annulations "
+        f"contrôlées depuis {publiees_depuis or 'toujours'}) : "
+        f"{len(resultat.avis)} consultations lues (IDM), "
         f"{resultat.hors_plateforme} hors plateforme, total {resultat.total_avant} avant / "
         f"{resultat.total_apres} après, {len(resultat.segments_en_erreur)} segments "
         f"en erreur, recherche "
@@ -531,11 +556,11 @@ def _passage(
 
 def scraper_aws(
     code: str, client_factory: Callable[[str], ClientAws] = ClientAws
-) -> Callable[[date], pl.DataFrame]:
+) -> Callable[[date, date | None], pl.DataFrame]:
     """Scraper de la plateforme AWS `code` du registre (aucun accès au registre, au
     réseau ni à S3 avant l'appel)."""
 
-    def scraper(today: date) -> pl.DataFrame:
-        return _passage(code, today, client_factory)
+    def scraper(today: date, debut: date | None) -> pl.DataFrame:
+        return _passage(code, today, debut, client_factory)
 
     return scraper

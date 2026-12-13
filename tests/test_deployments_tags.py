@@ -35,8 +35,8 @@ def test_tags_decp():
         "dev",
     }
     assert set(specs["sirene-preprocess"]["tags"]) == {"referentiel", "prod"}
-    assert not set(specs["scrap"]["tags"]) & SOURCES
-    assert not set(specs["scrap-dev"]["tags"]) & SOURCES
+    assert not set(specs["scrap-attributions"]["tags"]) & SOURCES
+    assert not set(specs["scrap-attributions-dev"]["tags"]) & SOURCES
 
 
 def test_decp_specs_inchanges():
@@ -50,9 +50,24 @@ def test_decp_specs_inchanges():
         "sirene-preprocess-exec-prod",
         "sirene-preprocess-dev",
         "sirene-preprocess-exec-dev",
-        "scrap",
-        "scrap-dev",
+        "scrap-attributions",
+        "scrap-attributions-dev",
     }
-    assert specs["decp-processing"]["cron"] == "0 5 * * *"
+    (planif,) = specs["decp-processing"]["schedules"]
+    assert (planif.cron, planif.timezone) == ("0 6 * * *", "Europe/Paris")
     assert specs["decp-processing"]["work_pool_name"] == "local"
     assert specs["decp-processing-exec-prod"]["work_pool_name"] == "scaleway-prod"
+
+
+def test_planifications_scrap_attributions_valides():
+    # Cibles et modes acceptés par scrap_attributions : une faute de frappe ne
+    # lèverait qu'à l'exécution planifiée.
+    specs = {s["name"]: s for s in decp_deployment_specs()}
+    planifs = specs["scrap-attributions"]["schedules"]
+    assert {(p.parameters["target"], p.parameters["mode"]) for p in planifs} == {
+        (cible, mode)
+        for cible in ("marches-securises.fr", "klekoon", "aws")
+        for mode in ("month", "year")
+    }
+    assert len({p.slug for p in planifs}) == len(planifs)
+    assert "schedules" not in specs["scrap-attributions-dev"]

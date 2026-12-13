@@ -30,6 +30,7 @@ Jamais de requête vers les URL du DCE (`dematEnt`, captcha).
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from math import ceil
 from pathlib import Path
 
@@ -72,6 +73,9 @@ NATURES = ("T", "S", "F")
 # URL du DCE (captcha, avertissement) : jamais demandées
 _URL_INTERDITE = re.compile(r"dematEnt|avertissement|type=DCE", re.IGNORECASE)
 PROCEDURES = ("PA", "AOO", "AOE", "MN", "CO", "CR", "DC", "AU", "DSP")
+# Options « 8 derniers jours » et « 30 derniers jours » du champ `dateParution` du
+# formulaire (valeurs `" < 8"`, `" < 30"`) : avis parus depuis moins de N jours.
+FENETRES_PARUTION = (8, 30)
 
 _CHAMPS_VIDES = (
     "txtLibre",
@@ -87,7 +91,6 @@ _CHAMPS_VIDES = (
     "txtLibreRef",
     "txtLibreObjet",
     "dateExpiration",
-    "dateParution",
 )
 
 
@@ -120,6 +123,22 @@ class ResultatRecherche:
 def url_rc_plateforme(url_base: str, idm: str) -> str:
     """Lien du règlement de consultation sur la plateforme (redirige vers un PDF)."""
     return f"{url_base.rstrip('/')}/mpiaws/index.cfm?fuseaction=dce.dRC&IDM={idm}"
+
+
+def filtre_parution(debut: date | None, aujourdhui: date) -> tuple[str, date | None]:
+    """(valeur de `dateParution` la plus étroite couvrant les avis parus depuis `debut`,
+    date de mise en ligne à partir de laquelle la liste filtrée est complète) ;
+    `("", None)` : aucun filtre (`debut` absent ou plus ancien que 30 jours).
+
+    Les fenêtres du site comptent depuis `aujourdhui` (date réelle), pas depuis la date
+    du run. Marge d'un jour sur la complétude : la borne exacte n'est pas documentée."""
+    if debut is None:
+        return "", None
+    ecart = (aujourdhui - debut).days
+    for jours in FENETRES_PARUTION:
+        if ecart < jours:
+            return f" < {jours}", aujourdhui - timedelta(days=jours - 2)
+    return "", None
 
 
 class SiteIndisponible(RuntimeError):
@@ -174,6 +193,8 @@ class ClientAws:
         )
         self.limiteur = limiteur or Limiteur(config.CLOSED_INTERVALLE_REQUETES_S)
         self.echecs_reseau = 0
+        # Champ `dateParution` de la recherche en cours (voir `rechercher`).
+        self.parution = ""
 
     def _surveiller(self, appel):
         """Exécute `appel` (requête avec essais tenacity) en comptant les défaillances
@@ -231,6 +252,7 @@ class ClientAws:
             "IDR": idr,
             "annee": "X",
             "Rechercher": "Rechercher",
+            "dateParution": self.parution,
             **dict.fromkeys(_CHAMPS_VIDES, ""),
         }
         return self._requete(
@@ -296,8 +318,10 @@ class ClientAws:
             return total
         return sum(badges(html).values()) or None
 
-    def rechercher(self) -> ResultatRecherche:
-        """Tous les avis en cours, par département, nature puis procédure."""
+    def rechercher(self, parution: str = "") -> ResultatRecherche:
+        """Tous les avis en cours, par département, nature puis procédure ; `parution` :
+        valeur du champ `dateParution` (vide : toutes dates, voir `filtre_parution`)."""
+        self.parution = parution
         collecte = _Collecte()
         formulaire = self._requete("GET", f"{self.url_base}/Annonces/rechercher").text
         deps = departements(formulaire)

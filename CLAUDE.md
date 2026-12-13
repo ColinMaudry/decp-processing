@@ -20,7 +20,8 @@ Run the main pipeline locally (uses an ephemeral Prefect server when `PREFECT_AP
 ```bash
 python run_flow.py sirene_preprocess   # REQUIRED once before anything else — produces SIRENE_DATA_DIR
 python run_flow.py decp_processing     # main pipeline
-python run_flow.py scrap               # uses SCRAPING_TARGET / SCRAPING_MODE / SCRAPING_YEAR / SCRAPING_MONTH env vars
+python run_flow.py scrap_attributions  # uses SCRAPING_TARGET / SCRAPING_MODE / SCRAPING_YEAR / SCRAPING_MONTH env vars
+python run_flow.py scrap_appels_doffres_closed  # uses DEAO_SCRAPING_MODE (week default, month, all)
 python run_flow.py get_cog
 ```
 
@@ -55,7 +56,8 @@ pre-commit run --all-files
 - `src/flows/` — Prefect `@flow` definitions. Each is a top-level pipeline:
   - `decp_processing.py` — main daily pipeline (list resources → batch download/clean → concat → enrich with SIRENE → write parquet/CSV → optionally publish).
   - `sirene_preprocess.py` — monthly job; produces parquet of SIRENE unités légales + établissements under `SIRENE_DATA_DIR` (one folder per month). The main flow auto-triggers this if the directory for the current month is missing.
-  - `scrap.py` — dispatches to one of the per-platform scrapers in `src/tasks/scrap/decp/` based on `SCRAPING_TARGET`. Modes: `month` (default), `year`, `all`.
+  - `scrap_attributions.py` — dispatches to one of the per-platform scrapers in `src/tasks/scrap/decp/` based on `SCRAPING_TARGET`. Modes: `month` (default), `year`, `all`.
+  - `scrap_appels_doffres_open.py` / `scrap_appels_doffres_closed.py` — DEAO (appels d'offres): BOAMP/JOUE, and closed platform scrapers (Atexo, AWS) in `src/tasks/scrap/deao/`. The closed flow takes a `mode` parameter: `week` (default), `month`, `all`.
   - `get_cog.py` — fetches the Code Officiel Géographique (commune codes).
 - `src/deployments.py` — declares Prefect deployments with cron schedules (prod runs `cron="0 5 * * *"` on `main` branch from GitHub). Edits to schedules/env vars happen here, not in flows.
 

@@ -1,4 +1,4 @@
-"""Rapport de run des flows scrap_open et deao_processing : compteurs, répartitions, taux de remplissage."""
+"""Rapport de run des flows scrap_appels_doffres_open et deao_processing : compteurs, répartitions, taux de remplissage."""
 
 import statistics
 from collections import Counter, defaultdict

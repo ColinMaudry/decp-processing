@@ -24,7 +24,7 @@ from src.tasks.scrap.deao.boamp_joue.joue import identifiants as joue_identifian
 from tests.deao_fakes import fake_datagouv, fake_s3, fake_ted, no_sleep  # noqa: F401
 from tests.test_deao_enrich import COG, _lf_etab, _lf_ul
 
-flow_module = importlib.import_module("src.flows.scrap_open")
+flow_module = importlib.import_module("src.flows.scrap_appels_doffres_open")
 
 DATA = Path(__file__).parent / "data" / "deao"
 RUN_DATE = "2026-10-15"  # lendemain de l'avis JOUE le plus récent des fixtures
@@ -113,7 +113,7 @@ def flow_env(monkeypatch, tmp_path, fake_s3, dila, traitement):  # noqa: F811
 
 def test_scrap_open_bout_en_bout(flow_env):
     dist = flow_env
-    flow_module.scrap_open(run_date="2026-10-15")
+    flow_module.scrap_appels_doffres_open(run_date="2026-10-15")
     df = pl.read_parquet(dist / "boamp.parquet")
     assert df.columns == [f.name for f in PUBLISHED_FIELDS]
     assert df.height == 31 and df["uid"].is_unique().all()
@@ -128,9 +128,9 @@ def test_scrap_open_bout_en_bout(flow_env):
 
 
 def test_scrap_open_second_run_ne_retelecharge_que_la_fenetre(flow_env, dila):
-    flow_module.scrap_open(run_date="2026-10-15")
+    flow_module.scrap_appels_doffres_open(run_date="2026-10-15")
     dila.clear()
-    flow_module.scrap_open(run_date="2026-10-15")
+    flow_module.scrap_appels_doffres_open(run_date="2026-10-15")
     fenetre = {date(2026, 10, 13), date(2026, 10, 14), date(2026, 10, 15)}
     index_fenetre = {url for d in fenetre for url in fetch.day_index_urls(d)}
     assert dila
@@ -145,7 +145,7 @@ def test_scrap_open_geocodage_indisponible_continue(flow_env, monkeypatch):
     monkeypatch.setattr(flow_module, "geocoder_adresses", panne)
     rapports = []
     monkeypatch.setattr(flow_module, "publier_rapport", rapports.append)
-    flow_module.scrap_open(run_date="2026-10-15")
+    flow_module.scrap_appels_doffres_open(run_date="2026-10-15")
     assert pl.read_parquet(flow_env / "boamp.parquet").height == 31
     lignes = {ligne["indicateur"]: ligne["valeur"] for ligne in rapports[0]}
     assert lignes["geocodage_en_erreur"] == 1
@@ -176,7 +176,7 @@ def test_scrap_open_jour_en_erreur_publie_puis_echoue(
 
     monkeypatch.setattr(fetch, "http_get", http_get_avec_panne)
     with pytest.raises(RuntimeError, match="1 jour"):
-        flow_module.scrap_open(run_date="2026-10-15")
+        flow_module.scrap_appels_doffres_open(run_date="2026-10-15")
     assert pl.read_parquet(flow_env / "boamp.parquet").height == 31
     assert [p[:2] for p in publication.publies] == [("ds-b", _rid("boamp"))]
     assert traitement == ["2026-10-15"]
@@ -204,12 +204,12 @@ def test_scrap_open_lance_sirene_preprocess_si_absent(flow_env, monkeypatch, tmp
     appels = []
     monkeypatch.setattr(flow_module, "SIRENE_DATA_DIR", tmp_path / "sirene_absent")
     monkeypatch.setattr(flow_module, "sirene_preprocess", lambda: appels.append(1))
-    flow_module.scrap_open(run_date="2026-10-15")
+    flow_module.scrap_appels_doffres_open(run_date="2026-10-15")
     assert appels == [1]
 
 
 def test_scrap_open_source_file_flux_historique(flow_env):
-    flow_module.scrap_open(run_date="2027-01-15")
+    flow_module.scrap_appels_doffres_open(run_date="2027-01-15")
     sources = pl.read_parquet(flow_env / "boamp.parquet")["sourceFile"].drop_nulls()
     assert sources.len() > 0
     assert sources.str.contains("/FluxHistorique/Boamp_v240/2026/").all()
@@ -240,13 +240,13 @@ def deux_sources(flow_env, monkeypatch, ted_fixtures):
 def test_flow_sources_inconnue(flow_env, monkeypatch):
     monkeypatch.setattr(flow_module, "DEAO_SOURCES", ("boamp", "inconnue"))
     with pytest.raises(ValueError, match="inconnue"):
-        flow_module.scrap_open(run_date=RUN_DATE)
+        flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
 
 
 def test_flow_sources_vide(flow_env, monkeypatch):
     monkeypatch.setattr(flow_module, "DEAO_SOURCES", ())
     with pytest.raises(ValueError, match="aucune source"):
-        flow_module.scrap_open(run_date=RUN_DATE)
+        flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
 
 
 def test_liste_sources_dedupliquee_en_gardant_l_ordre():
@@ -257,7 +257,7 @@ def test_liste_sources_dedupliquee_en_gardant_l_ordre():
 
 
 def test_flow_deux_sources(flow_env, deux_sources):
-    flow_module.scrap_open(run_date=RUN_DATE)
+    flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     df = pl.concat(
         [pl.read_parquet(flow_env / f"{c}.parquet") for c in ("boamp", "joue")]
     )
@@ -274,7 +274,7 @@ def test_flow_deux_sources(flow_env, deux_sources):
 
 
 def test_scrap_open_publie_deux_fichiers(flow_env, deux_sources, publication):
-    flow_module.scrap_open(run_date=RUN_DATE)
+    flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     assert {p[:2] for p in publication.publies} == {
         ("ds-b", _rid("boamp")),
         ("ds-b", _rid("joue")),
@@ -287,7 +287,7 @@ def test_scrap_open_publie_deux_fichiers(flow_env, deux_sources, publication):
 
 
 def test_scrap_open_lance_deao_processing(flow_env, traitement):
-    flow_module.scrap_open(run_date=RUN_DATE)
+    flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     assert traitement == [RUN_DATE]
 
 
@@ -300,7 +300,7 @@ def test_scrap_open_sous_minimum(
     )
     monkeypatch.setattr(config, "DEAO_REGISTRE", registre)
     with pytest.raises(RuntimeError, match="joue"):
-        flow_module.scrap_open(run_date=RUN_DATE)
+        flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     assert [p[:2] for p in publication.publies] == [("ds-b", _rid("boamp"))]
     assert traitement == [RUN_DATE]
 
@@ -313,13 +313,13 @@ def test_scrap_open_jour_ted_en_erreur_lance_traitement(
 ):
     deux_sources.recherche_en_erreur = {date(2026, 10, 14)}  # 500 persistant
     with pytest.raises(RuntimeError, match="joue"):
-        flow_module.scrap_open(run_date=RUN_DATE)
+        flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     assert traitement == [RUN_DATE]
 
 
 def test_scrap_open_sans_publication_si_solo(flow_env, publication, monkeypatch):
     monkeypatch.setattr("src.config.SOLO_DEAO_SCRAPS", ["boamp"])
-    flow_module.scrap_open(run_date=RUN_DATE)
+    flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     assert publication.publies == []
     assert (flow_env / "boamp.parquet").exists()
 
@@ -362,7 +362,7 @@ def _agregat(publication) -> pl.DataFrame:
 
 
 def test_bout_en_bout(flow_env, deux_sources, traitement_reel):
-    flow_module.scrap_open(run_date=RUN_DATE)
+    flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     df = _agregat(traitement_reel)
     assert set(df["sourceDataset"]) == {"boamp", "joue"}
     assert df["uid"].is_unique().all()
@@ -371,10 +371,10 @@ def test_bout_en_bout(flow_env, deux_sources, traitement_reel):
 def test_scrap_open_sources_boamp_seul(
     flow_env, deux_sources, traitement_reel, monkeypatch
 ):
-    flow_module.scrap_open(run_date=RUN_DATE)  # publie boamp et joue
+    flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)  # publie boamp et joue
     traitement_reel.publies.clear()
     monkeypatch.setattr(flow_module, "DEAO_SOURCES", ("boamp",))
-    flow_module.scrap_open(run_date=RUN_DATE)
+    flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     sources = {p[1] for p in traitement_reel.publies}
     assert _rid("boamp") in sources and _rid("joue") not in sources
     # deao_processing lit encore joue (servi par le faux dataset b)
@@ -384,7 +384,7 @@ def test_scrap_open_sources_boamp_seul(
 def test_flow_jour_joue_en_erreur_fait_echouer(flow_env, deux_sources, no_sleep):  # noqa: F811
     deux_sources.recherche_en_erreur = {date(2026, 10, 14)}  # 500 persistant
     with pytest.raises(RuntimeError, match="joue"):
-        flow_module.scrap_open(run_date=RUN_DATE)
+        flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
 
 
 def test_scrap_open_echec_publication_boamp_non_bloquant(
@@ -392,7 +392,7 @@ def test_scrap_open_echec_publication_boamp_non_bloquant(
 ):
     publication.echecs_publication.add(_rid("boamp"))
     with pytest.raises(RuntimeError, match="boamp") as exc:
-        flow_module.scrap_open(run_date=RUN_DATE)
+        flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     assert "publication en erreur" in str(exc.value)
     assert [p[:2] for p in publication.publies] == [
         ("ds-b", _rid("boamp")),
@@ -413,7 +413,7 @@ def test_scrap_open_exception_publication_non_bloquante(
 
     monkeypatch.setattr(sources_publiees, "update_resource", update)
     with pytest.raises(RuntimeError, match="boamp"):
-        flow_module.scrap_open(run_date=RUN_DATE)
+        flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     assert [p[1] for p in publication.publies] == [_rid("joue")]
     assert traitement == [RUN_DATE]
 
@@ -426,5 +426,5 @@ def test_flow_code_absent_du_registre(flow_env, monkeypatch, traitement):
         tuple(s for s in config.DEAO_REGISTRE if s.code != "boamp"),
     )
     with pytest.raises(ValueError, match="registre"):
-        flow_module.scrap_open(run_date=RUN_DATE)
+        flow_module.scrap_appels_doffres_open(run_date=RUN_DATE)
     assert traitement == []

@@ -1,5 +1,8 @@
+from datetime import UTC, datetime, timedelta
+
 from prefect import flow
 from prefect.runner.storage import GitRepository
+from prefect.schedules import Cron, Interval
 
 # Rappel : pour déployer, PREFECT_API_URL doit être non null, sinon on déploie
 # sur une instance éphémère.
@@ -21,6 +24,12 @@ from prefect.runner.storage import GitRepository
 
 REPO_URL = "https://github.com/ColinMaudry/decp-processing.git"
 LAUNCHER = "src/flows/launcher.py:run_on_scaleway"
+# Heures des crons à Paris (heure d'été comprise), pas en UTC.
+FUSEAU = "Europe/Paris"
+
+
+def _cron(expression: str, **kwargs) -> Cron:
+    return Cron(expression, timezone=FUSEAU, **kwargs)
 
 
 def _env_tag(branch: str) -> str:
@@ -34,22 +43,29 @@ def deao_deployment_specs() -> list[dict]:
     celui des DECP.
     """
     flows = [
-        # (nom, entrypoint, cron prod, concurrency_limit, tags, description)
+        # (nom, entrypoint, planification prod, concurrency_limit, tags, description)
         (
-            "deao-scrap-open",
-            "src/flows/scrap_open.py:scrap_open",
-            "0 8,12,16 * * *",
+            "scrap-appels-doffres-open",
+            "src/flows/scrap_appels_doffres_open.py:scrap_appels_doffres_open",
+            [_cron("0 8,12,16 * * *")],
             1,
             ["appels-offres", "scrap", "boamp", "joue"],
             "DEAO : collecte BOAMP/JOUE (appels d'offres ouverts), puis traitement.",
         ),
         (
-            "deao-scrap-closed",
-            "src/flows/scrap_closed.py:scrap_closed",
-            "0 6 * * *",
+            "scrap-appels-doffres-closed",
+            "src/flows/scrap_appels_doffres_closed.py:scrap_appels_doffres_closed",
+            # `week` deux fois par jour du lundi au samedi, `all` le dimanche
+            # (annulations et DCE des consultations plus anciennes).
+            [
+                _cron("0 8,16 * * 1-6", parameters={"mode": "week"}, slug="week"),
+                _cron("0 12 * * 0", parameters={"mode": "all"}, slug="all"),
+            ],
             1,
             ["appels-offres", "scrap"],
-            "DEAO : scrapers de plateformes puis traitement.",
+            "DEAO : scrapers de plateformes puis traitement. Paramètre `mode` : "
+            "consultations en cours mises en ligne depuis 7 jours (week, défaut), "
+            "depuis le 1er du mois (month) ou toutes (all).",
         ),
         (
             "deao-processing",
@@ -61,7 +77,7 @@ def deao_deployment_specs() -> list[dict]:
         ),
     ]
     specs = []
-    for nom, entrypoint, cron, limite, tags, description in flows:
+    for nom, entrypoint, schedules, limite, tags, description in flows:
         for env in ("prod", "dev"):
             spec = {
                 "entrypoint": entrypoint,
@@ -80,8 +96,8 @@ def deao_deployment_specs() -> list[dict]:
                     }
                 },
             }
-            if env == "prod" and cron:
-                spec["cron"] = cron
+            if env == "prod" and schedules:
+                spec["schedules"] = schedules
             if limite is not None:
                 spec["concurrency_limit"] = limite
             specs.append(spec)
@@ -92,30 +108,51 @@ def decp_deployment_specs() -> list[dict]:
     """Déploiements DECP : kwargs de `.deploy()` + `entrypoint` et `branch`."""
     decp = "src/flows/decp_processing.py:decp_processing"
     sirene = "src/flows/sirene_preprocess.py:sirene_preprocess"
-    scrap = "src/flows/scrap.py:scrap"
+    scrap = "src/flows/scrap_attributions.py:scrap_attributions"
     tags_decp = ["attributions", "traitement"]
     tags_sirene = ["referentiel"]
     tags_scrap = ["attributions", "scrap"]
 
-    def scrap_env(dist_env, refresh, mode=None, cible=None):
-        env = {
-            "DECP_PROCESSING_PUBLISH": "True",
-            "DECP_DIST_DIR": f"/srv/shared/decp/{dist_env}/dist",
-            "PREFECT_TASKS_REFRESH_CACHE": refresh,
+    def scrap_env(dist_env, refresh):
+        return {
+            "env": {
+                "DECP_PROCESSING_PUBLISH": "True",
+                "DECP_DIST_DIR": f"/srv/shared/decp/{dist_env}/dist",
+                "PREFECT_TASKS_REFRESH_CACHE": refresh,
+            }
         }
-        if cible:
-            env["SCRAPING_MODE"] = mode
-            env["SCRAPING_TARGET"] = cible
-        return {"env": env}
+
+    def scrap_schedule(cible, slug, mode, jours, ancre):
+        return Interval(
+            timedelta(days=jours),
+            anchor_date=datetime.fromisoformat(ancre).replace(tzinfo=UTC),
+            timezone="UTC",
+            parameters={"mode": mode, "target": cible},
+            slug=f"scrap_{slug}_{mode}",
+        )
+
+    # Planifications relevées sur le serveur Prefect (déploiement `scrap`, 13/12/2026).
+    scrap_schedules = [
+        scrap_schedule(
+            "marches-securises.fr", "marches-securises", "year", 30, "2026-04-24T06:38"
+        ),
+        scrap_schedule(
+            "marches-securises.fr", "marches-securises", "month", 2, "2026-04-23T05:38"
+        ),
+        scrap_schedule("klekoon", "klekoon", "year", 30, "2026-04-24T22:38"),
+        scrap_schedule("klekoon", "klekoon", "month", 2, "2026-04-23T00:38"),
+        scrap_schedule("aws", "aws", "month", 2, "2026-04-22T01:38"),
+        scrap_schedule("aws", "aws", "year", 30, "2026-04-24T23:38"),
+    ]
 
     specs = [
         {
             "entrypoint": LAUNCHER,
             "branch": "main",
             "name": "decp-processing",
-            "description": "Tous les jours à 6h00, sur une instance Scaleway éphémère.",
+            "description": "Tous les matins, sur une instance Scaleway éphémère.",
             "work_pool_name": "local",
-            "cron": "0 5 * * *",
+            "schedules": [_cron("0 4 * * *")],
             "parameters": {
                 "env": "prod",
                 "deployment": "decp-processing/decp-processing-exec-prod",
@@ -172,7 +209,7 @@ def decp_deployment_specs() -> list[dict]:
             "name": "sirene-preprocess",
             "description": "Préparation des données SIRENE. Tous les mois, le 3, sur une instance Scaleway éphémère.",
             "work_pool_name": "local",
-            "cron": "0 1 3 * *",
+            "schedules": [_cron("0 2 3 * *")],
             "parameters": {
                 "env": "prod",
                 "deployment": "sirene-preprocess/sirene-preprocess-exec-prod",
@@ -215,17 +252,18 @@ def decp_deployment_specs() -> list[dict]:
         {
             "entrypoint": scrap,
             "branch": "main",
-            "name": "scrap",
-            "description": "Scraping des données.",
+            "name": "scrap-attributions",
+            "description": "Scraping des données d'attribution.",
             "work_pool_name": "local",
+            "schedules": scrap_schedules,
             "job_variables": scrap_env("prod", "True"),
             "tags": tags_scrap,
         },
         {
             "entrypoint": scrap,
             "branch": "dev",
-            "name": "scrap-dev",
-            "description": "Scraping des données.",
+            "name": "scrap-attributions-dev",
+            "description": "Scraping des données d'attribution.",
             "work_pool_name": "local",
             "job_variables": scrap_env("dev", "True"),
             "tags": tags_scrap,

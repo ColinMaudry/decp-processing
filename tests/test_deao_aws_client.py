@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -10,6 +11,7 @@ from src.tasks.scrap.deao.aws.client import (
     ClientAws,
     ResultatRecherche,
     SiteIndisponible,
+    filtre_parution,
     url_rc_plateforme,
 )
 from src.tasks.scrap.deao.aws.parse import numeros_avis
@@ -573,3 +575,28 @@ def test_url_dce_refusee_sans_requete(chemin):
     with pytest.raises(ValueError, match="DCE"):
         client.page_avis(chemin)
     assert envoyes == []
+
+
+@pytest.mark.parametrize(
+    "debut, aujourdhui, attendu",
+    [
+        (None, date(2026, 12, 13), ("", None)),
+        # week : 7 jours avant
+        (date(2026, 12, 6), date(2026, 12, 13), (" < 8", date(2026, 12, 7))),
+        # month en début de mois (1er il y a moins de 8 jours)
+        (date(2026, 12, 1), date(2026, 12, 5), (" < 8", date(2026, 11, 29))),
+        # month à la mi-mois
+        (date(2026, 12, 1), date(2026, 12, 13), (" < 30", date(2026, 11, 15))),
+        # month le 31 : « 30 derniers jours » ne couvre pas le 1er
+        (date(2026, 12, 1), date(2026, 12, 31), ("", None)),
+    ],
+)
+def test_filtre_parution(debut, aujourdhui, attendu):
+    assert filtre_parution(debut, aujourdhui) == attendu
+
+
+def test_recherche_filtree_sur_la_date_de_parution():
+    site = FauxSite()
+    site.poster("13", "X", "X", liste(s=[bloc(1)]))
+    site.client().rechercher(" < 8")
+    assert site.corps and {c["dateParution"] for c in site.corps} == {" < 8"}

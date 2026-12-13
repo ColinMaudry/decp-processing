@@ -1,11 +1,13 @@
 from src.deployments import deao_deployment_specs
 
+OPEN = "scrap-appels-doffres-open"
+CLOSED = "scrap-appels-doffres-closed"
 NOMS = {
-    "deao-scrap-open",
-    "deao-scrap-closed",
+    OPEN,
+    CLOSED,
     "deao-processing",
-    "deao-scrap-open-dev",
-    "deao-scrap-closed-dev",
+    f"{OPEN}-dev",
+    f"{CLOSED}-dev",
     "deao-processing-dev",
 }
 
@@ -18,28 +20,28 @@ def test_deao_noms_et_entrypoints():
     specs = _specs()
     assert set(specs) == NOMS
     for nom, s in specs.items():
-        # deao-scrap-open → scrap_open ; deao-processing → deao_processing
-        base = nom.removesuffix("-dev")
-        if base.startswith("deao-scrap-"):
-            base = base.removeprefix("deao-")
-        base = base.replace("-", "_")
+        # scrap-appels-doffres-open → scrap_appels_doffres_open
+        base = nom.removesuffix("-dev").replace("-", "_")
         assert s["entrypoint"] == f"src/flows/{base}.py:{base}"
         assert s["branch"] == ("dev" if nom.endswith("-dev") else "main")
 
 
-def test_deao_crons_et_pools():
+def test_deao_planifications_et_pools():
     specs = _specs()
-    assert specs["deao-scrap-open"]["cron"] == "0 8,12,16 * * *"
-    assert specs["deao-scrap-closed"]["cron"] == "0 6 * * *"
-    assert "cron" not in specs["deao-processing"]
+    assert [p.cron for p in specs[OPEN]["schedules"]] == ["0 8,12,16 * * *"]
+    closed = {p.parameters["mode"]: p.cron for p in specs[CLOSED]["schedules"]}
+    assert closed == {"week": "0 8,16 * * 1-6", "all": "0 8 * * 0"}
+    for p in specs[OPEN]["schedules"] + specs[CLOSED]["schedules"]:
+        assert p.timezone == "Europe/Paris"
+    assert "schedules" not in specs["deao-processing"]
     for s in specs.values():
         assert s["work_pool_name"] == "local"
 
 
 def test_deao_concurrence():
     specs = _specs()
-    assert specs["deao-scrap-open"]["concurrency_limit"] == 1
-    assert specs["deao-scrap-closed"]["concurrency_limit"] == 1
+    assert specs[OPEN]["concurrency_limit"] == 1
+    assert specs[CLOSED]["concurrency_limit"] == 1
 
 
 def test_deao_dev_sans_publication():
@@ -49,7 +51,7 @@ def test_deao_dev_sans_publication():
             assert "prod" in s["tags"] and "dev" not in s["tags"]
             continue
         assert s["branch"] == "dev"
-        assert "cron" not in s
+        assert "schedules" not in s
         assert s["job_variables"]["env"]["DECP_PROCESSING_PUBLISH"] == "False"
         assert "dev" in s["tags"] and "prod" not in s["tags"]
 
@@ -64,14 +66,14 @@ def test_deao_env_dirs():
 
 def test_deao_tags():
     specs = _specs()
-    assert set(specs["deao-scrap-open"]["tags"]) == {
+    assert set(specs[OPEN]["tags"]) == {
         "appels-offres",
         "scrap",
         "boamp",
         "joue",
         "prod",
     }
-    assert set(specs["deao-scrap-closed"]["tags"]) == {"appels-offres", "scrap", "prod"}
+    assert set(specs[CLOSED]["tags"]) == {"appels-offres", "scrap", "prod"}
     assert set(specs["deao-processing-dev"]["tags"]) == {
         "appels-offres",
         "traitement",
@@ -88,7 +90,7 @@ def test_plus_de_scaleway_pour_deao():
 
 def test_deao_data_dir_distinct_par_environnement():
     specs = _specs()
-    for nom in ("deao-scrap-open", "deao-scrap-closed", "deao-processing"):
+    for nom in (OPEN, CLOSED, "deao-processing"):
         prod = specs[nom]["job_variables"]["env"]["DEAO_DATA_DIR"]
         dev = specs[f"{nom}-dev"]["job_variables"]["env"]["DEAO_DATA_DIR"]
         assert prod != dev
