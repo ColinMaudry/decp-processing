@@ -1,4 +1,5 @@
 import mimetypes
+import re
 from pathlib import Path
 
 import boto3
@@ -108,12 +109,22 @@ def publish_to_datagouv():
             logger.info("OK")
 
 
+def _nom_normalise(nom: str) -> str:
+    """data.gouv.fr renomme le fichier téléversé (`klekoon_2024-03.json` →
+    `klekoon-2024-03.json`) et le titre de la ressource en hérite parfois : les deux
+    formes désignent le même fichier."""
+    return re.sub(r"[^a-z0-9.]+", "-", nom.lower())
+
+
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=30),
     reraise=True,
 )
-def get_resource_id(dataset_id, filepath) -> str or None:
+def get_resource_id(dataset_id, filepath) -> tuple[str | None, str | None]:
+    """(id de la ressource du fichier, None), la plus récente si plusieurs portent son
+    nom (titre ou nom du fichier publié) ; sinon (None, description de la ressource
+    principale) pour en créer une."""
     response = get(
         f"{DATAGOUVFR_API}/datasets/{dataset_id}/",
         headers={"X-API-KEY": DATAGOUVFR_API_KEY},
@@ -121,10 +132,17 @@ def get_resource_id(dataset_id, filepath) -> str or None:
     )
     _raise_for_status(response)
     resources = response.json()["resources"]
+    nom = _nom_normalise(Path(filepath).name)
+    existantes = [
+        r
+        for r in resources
+        if nom
+        in (_nom_normalise(r["title"]), _nom_normalise(r["url"].rsplit("/", 1)[-1]))
+    ]
+    if existantes:
+        return max(existantes, key=lambda r: r["created_at"])["id"], None
     description = ""
     for resource in resources:
-        if resource["title"] == str(filepath).split("/")[-1]:
-            return resource["id"], None
         if resource["type"] == "main":
             description = resource["description"]
     return None, description
