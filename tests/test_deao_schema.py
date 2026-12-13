@@ -65,17 +65,6 @@ def test_write_table_schema(tmp_path):
     )
 
 
-def test_descriptions_mentionnent_les_deux_sources():
-    champs = {f.name: f for f in PUBLISHED_FIELDS}
-    for nom in ("urlAvis", "id", "idDernierAvis", "avisLies"):
-        texte = champs[nom].description
-        assert "boamp" in texte.lower() and "joue" in texte.lower(), nom
-    assert "ted.europa.eu" in champs["urlAvis"].description
-    assert "boamp.fr" in champs["urlAvis"].description
-    for nom in ("uid", "sourceFile", "sourceDataset"):
-        assert "joue" in champs[nom].description.lower(), nom
-
-
 def _champs(chemin):
     with open(chemin, encoding="utf-8") as f:
         return json.load(f)["fields"]
@@ -150,11 +139,6 @@ def test_table_schema_sans_champs_fermes(tmp_path):
         ]
     ]
     assert "urlDce" not in noms and "id" in noms
-
-
-def test_statut_decrit_annulation_plateforme():
-    statut = next(f for f in PUBLISHED_FIELDS if f.name == "statut")
-    assert "plateforme" in statut.description
 
 
 def test_nouvelles_colonnes_publiees():

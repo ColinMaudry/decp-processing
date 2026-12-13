@@ -217,7 +217,7 @@
       "type": "string",
       "name": "statut",
       "title": "Statut",
-      "description": "Statut de l'appel d'offres à la date du traitement. 'annule' si un avis d'annulation existe ou si la consultation a disparu avant sa date limite). 'pre-information' pour un avis de pré-information. Sinon, si la date limite de réponse est renseignée : 'clos' si elle est passée, 'ouvert' sinon. Si elle est nulle : 'ouvert' si l'avis initial date de moins de 90 jours (DEAO_STATUT_DELAI_JOURS), 'clos' au-delà.",
+      "description": "Statut de l'appel d'offres à la date du traitement. 'annule' si un avis d'annulation existe ou si la consultation a disparu avant sa date limite. 'pre-information' pour un avis de pré-information. Sinon, si la date limite de réponse est renseignée : 'clos' si elle est passée, 'ouvert' sinon. Si elle est nulle : 'ouvert' si l'avis initial date de moins de 90 jours, 'clos' au-delà.",
       "short_title": null,
       "enum": ["ouvert", "clos", "annule", "pre-information"]
     },

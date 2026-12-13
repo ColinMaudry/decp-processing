@@ -272,7 +272,7 @@
       "name": "lieuExecution_typeCode",
       "title": "Type code lieu exécution",
       "description": "Type du code du lieu d'exécution.",
-      "short_title": "Type lieu exécution",
+      "short_title": "Type lieu exéc.",
       "enum": [
         "Code postal",
         "Code commune",

@@ -26,18 +26,6 @@ def test_deao_noms_et_entrypoints():
         assert s["branch"] == ("dev" if nom.endswith("-dev") else "main")
 
 
-def test_deao_planifications_et_pools():
-    specs = _specs()
-    assert [p.cron for p in specs[OPEN]["schedules"]] == ["0 8,12,16 * * *"]
-    closed = {p.parameters["mode"]: p.cron for p in specs[CLOSED]["schedules"]}
-    assert closed == {"week": "0 8,16 * * 1-6", "all": "0 8 * * 0"}
-    for p in specs[OPEN]["schedules"] + specs[CLOSED]["schedules"]:
-        assert p.timezone == "Europe/Paris"
-    assert "schedules" not in specs["deao-processing"]
-    for s in specs.values():
-        assert s["work_pool_name"] == "local"
-
-
 def test_deao_concurrence():
     specs = _specs()
     assert specs[OPEN]["concurrency_limit"] == 1

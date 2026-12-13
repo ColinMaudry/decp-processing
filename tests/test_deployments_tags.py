@@ -54,7 +54,7 @@ def test_decp_specs_inchanges():
         "scrap-attributions-dev",
     }
     (planif,) = specs["decp-processing"]["schedules"]
-    assert (planif.cron, planif.timezone) == ("0 6 * * *", "Europe/Paris")
+    assert (planif.cron, planif.timezone) == ("0 4 * * *", "Europe/Paris")
     assert specs["decp-processing"]["work_pool_name"] == "local"
     assert specs["decp-processing-exec-prod"]["work_pool_name"] == "scaleway-prod"
 

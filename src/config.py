@@ -522,7 +522,7 @@ DEAO_REGISTRE = charger_registre_deao(
     )
 )
 DEAO_OPEN_PARQUET_RESOURCE_ID = os.getenv("DEAO_OPEN_PARQUET_RESOURCE_ID", "")
-DEAO_CSV_RESOURCE_ID = os.getenv("DEAO_OPEN_CSV_RESOURCE_ID", "")
+DEAO_OPEN_CSV_RESOURCE_ID = os.getenv("DEAO_OPEN_CSV_RESOURCE_ID", "")
 DEAO_SCHEMA_RESOURCE_ID = os.getenv("DEAO_SCHEMA_RESOURCE_ID", "")
 
 # Scrapers des plateformes Atexo (dataset b) : intervalle minimal entre deux requêtes
