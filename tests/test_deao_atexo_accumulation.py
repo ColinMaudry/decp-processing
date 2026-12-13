@@ -232,3 +232,39 @@ def test_annulations_du_passage():
     res = fusionner(precedent, _df(), {str(i) for i in range(3, 9)}, TODAY, True)
     assert annulations_du_passage(precedent, res) == (3, 9)
     assert annulations_du_passage(_df(), res) == (0, 0)
+
+
+def test_fusionner_date_les_modifications():
+    lots = [
+        Lot("1", "Lot un", None, None, None),
+        Lot("2", "Lot deux", None, None, None),
+    ]
+    precedent = _df(
+        _cons("limite"), _cons("lots"), _cons("stable"), _cons("disparue")
+    ).with_columns(
+        pl.lit("ouvert").alias("statut"),
+        pl.when(pl.col("id") == "stable")
+        .then(pl.lit(date(2026, 11, 1)))
+        .alias("dateDerniereModification"),
+    )
+    nouvelles = pl.concat(
+        [
+            _df(_cons("limite", limite=FUTUR.replace(day=2))),
+            _df(_cons("lots", nombre_lots=2), lots=lots),
+            _df(_cons("stable"), _cons("nouvelle")),
+        ]
+    )
+    res = fusionner(
+        precedent, nouvelles, {"limite", "lots", "stable", "nouvelle"}, TODAY, True
+    )
+    dates = dict(
+        res.group_by("id").agg(pl.col("dateDerniereModification").first()).iter_rows()
+    )
+    assert dates == {
+        "limite": TODAY,
+        "lots": TODAY,
+        "stable": date(2026, 11, 1),
+        "nouvelle": None,
+        "disparue": TODAY,  # annulée ce passage
+    }
+    assert _statuts(res)["disparue"] == "annule"

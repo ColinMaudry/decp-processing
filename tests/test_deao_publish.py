@@ -28,8 +28,8 @@ def test_publish_deao_appelle_update_resource(monkeypatch, tmp_path):
         publish, "update_resource", lambda *a: appels.append(a) or {"success": True}
     )
     monkeypatch.setattr(config, "DEAO_OPEN_DATASET_ID", "ds")
-    monkeypatch.setattr(config, "DEAO_PARQUET_RESOURCE_ID", "p")
-    monkeypatch.setattr(config, "DEAO_CSV_RESOURCE_ID", "c")
+    monkeypatch.setattr(config, "DEAO_OPEN_PARQUET_RESOURCE_ID", "p")
+    monkeypatch.setattr(config, "DEAO_OPEN_CSV_RESOURCE_ID", "c")
     monkeypatch.setattr(config, "DEAO_SCHEMA_RESOURCE_ID", "s")
     monkeypatch.setattr(config, "DATAGOUVFR_API_KEY", "k")
     publish.publish_deao_to_datagouv(tmp_path)
@@ -46,8 +46,8 @@ def test_publish_deao_ignore_ressource_sans_id(monkeypatch, tmp_path):
         publish, "update_resource", lambda *a: appels.append(a) or {"success": True}
     )
     monkeypatch.setattr(config, "DEAO_OPEN_DATASET_ID", "ds")
-    monkeypatch.setattr(config, "DEAO_PARQUET_RESOURCE_ID", "p")
-    monkeypatch.setattr(config, "DEAO_CSV_RESOURCE_ID", "")
+    monkeypatch.setattr(config, "DEAO_OPEN_PARQUET_RESOURCE_ID", "p")
+    monkeypatch.setattr(config, "DEAO_OPEN_CSV_RESOURCE_ID", "")
     monkeypatch.setattr(config, "DEAO_SCHEMA_RESOURCE_ID", "")
     publish.publish_deao_to_datagouv(Path(tmp_path))
     assert len(appels) == 1
@@ -62,8 +62,8 @@ def test_publish_deao_echec_leve_apres_toutes_les_tentatives(monkeypatch, tmp_pa
 
     monkeypatch.setattr(publish, "update_resource", stub)
     monkeypatch.setattr(config, "DEAO_OPEN_DATASET_ID", "ds")
-    monkeypatch.setattr(config, "DEAO_PARQUET_RESOURCE_ID", "p")
-    monkeypatch.setattr(config, "DEAO_CSV_RESOURCE_ID", "c")
+    monkeypatch.setattr(config, "DEAO_OPEN_PARQUET_RESOURCE_ID", "p")
+    monkeypatch.setattr(config, "DEAO_OPEN_CSV_RESOURCE_ID", "c")
     monkeypatch.setattr(config, "DEAO_SCHEMA_RESOURCE_ID", "s")
     with pytest.raises(RuntimeError, match="deao.parquet"):
         publish.publish_deao_to_datagouv(tmp_path)

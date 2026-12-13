@@ -334,8 +334,8 @@ def traitement_reel(flow_env, publication, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DEAO_DIST_DIR", tmp_path / "dist_traitement")
     monkeypatch.setattr(config, "DEAO_DATA_DIR", tmp_path / "data_traitement")
     monkeypatch.setattr(config, "DEAO_OPEN_DATASET_ID", "ds-a")
-    monkeypatch.setattr(config, "DEAO_PARQUET_RESOURCE_ID", "res-a-parquet")
-    monkeypatch.setattr(config, "DEAO_CSV_RESOURCE_ID", "res-a-csv")
+    monkeypatch.setattr(config, "DEAO_OPEN_PARQUET_RESOURCE_ID", "res-a-parquet")
+    monkeypatch.setattr(config, "DEAO_OPEN_CSV_RESOURCE_ID", "res-a-csv")
     monkeypatch.setattr(config, "DEAO_SCHEMA_RESOURCE_ID", "res-a-schema")
     monkeypatch.setattr(config, "DEAO_CLOSED_PARQUET_RESOURCE_ID", "res-b-deao")
     monkeypatch.setattr(config, "DEAO_MIN_ROWS_TO_PUBLISH", 1)
@@ -347,6 +347,7 @@ def traitement_reel(flow_env, publication, monkeypatch, tmp_path):
         {
             "uid": pl.Series([], dtype=pl.String),
             "dateDerniereModification": pl.Series([], dtype=pl.Date),
+            "statut": pl.Series([], dtype=pl.String),
             "ajoute_le": pl.Series([], dtype=DTYPE_DATE_UTC),
             "modification_ajoutee_le": pl.Series([], dtype=DTYPE_DATE_UTC),
         }

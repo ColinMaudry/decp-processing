@@ -109,8 +109,8 @@ def fake_datagouv(monkeypatch):
 
 @pytest.fixture
 def deao_config(monkeypatch):
-    monkeypatch.setattr(config, "DEAO_OPEN_DATASET_ID", "ds-ouvert")
-    monkeypatch.setattr(config, "DEAO_PARQUET_RESOURCE_ID", "res-parquet")
+    monkeypatch.setattr(config, "DEAO_CLOSED_DATASET_ID", "ds-complet")
+    monkeypatch.setattr(config, "DEAO_CLOSED_PARQUET_RESOURCE_ID", "res-parquet")
 
 
 # --- DECP : S3 d'abord ---
@@ -234,7 +234,7 @@ def test_deao_datagouv_direct(fake_datagouv, deao_config, tmp_path):
     chemin = track_changes.telecharger_reference_deao(tmp_path)
     assert chemin == tmp_path / "deao.parquet"
     assert chemin.read_bytes() == b"reference deao"
-    assert "/datasets/ds-ouvert/resources/res-parquet/" in fake_datagouv.appels[0]
+    assert "/datasets/ds-complet/resources/res-parquet/" in fake_datagouv.appels[0]
     assert len(fake_datagouv.appels) == 2
 
 
@@ -247,8 +247,8 @@ def test_deao_ko_reference_indisponible(fake_datagouv, deao_config, tmp_path):
 def test_deao_non_configure_reference_indisponible(
     fake_datagouv, tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(config, "DEAO_OPEN_DATASET_ID", "")
-    monkeypatch.setattr(config, "DEAO_PARQUET_RESOURCE_ID", "")
+    monkeypatch.setattr(config, "DEAO_CLOSED_DATASET_ID", "")
+    monkeypatch.setattr(config, "DEAO_CLOSED_PARQUET_RESOURCE_ID", "")
     with pytest.raises(track_changes.ReferenceIndisponible):
         track_changes.telecharger_reference_deao(tmp_path)
     assert fake_datagouv.appels == []  # pas d'appel réseau si non configuré

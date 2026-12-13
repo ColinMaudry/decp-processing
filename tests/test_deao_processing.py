@@ -56,8 +56,8 @@ def env(monkeypatch, tmp_path, fake_datagouv):
     monkeypatch.setattr(config, "DECP_PROCESSING_PUBLISH", "true")
     monkeypatch.setattr(config, "SOLO_DEAO_SCRAPS", [])
     monkeypatch.setattr(config, "DEAO_OPEN_DATASET_ID", OPEN)
-    monkeypatch.setattr(config, "DEAO_PARQUET_RESOURCE_ID", PARQUET_A)
-    monkeypatch.setattr(config, "DEAO_CSV_RESOURCE_ID", CSV_A)
+    monkeypatch.setattr(config, "DEAO_OPEN_PARQUET_RESOURCE_ID", PARQUET_A)
+    monkeypatch.setattr(config, "DEAO_OPEN_CSV_RESOURCE_ID", CSV_A)
     monkeypatch.setattr(config, "DEAO_SCHEMA_RESOURCE_ID", SCHEMA_A)
     monkeypatch.setattr(config, "DEAO_CLOSED_PARQUET_RESOURCE_ID", PARQUET_B)
     monkeypatch.setattr(config, "DEAO_MIN_ROWS_TO_PUBLISH", 1)
@@ -71,6 +71,7 @@ def env(monkeypatch, tmp_path, fake_datagouv):
         {
             "uid": pl.Series([], dtype=pl.String),
             "dateDerniereModification": pl.Series([], dtype=pl.Date),
+            "statut": pl.Series([], dtype=pl.String),
             "ajoute_le": pl.Series([], dtype=DTYPE_DATE_UTC),
             "modification_ajoutee_le": pl.Series([], dtype=DTYPE_DATE_UTC),
         }
@@ -277,6 +278,7 @@ def test_dates_ajoute_le_modification_ajoutee_le(fake_datagouv, env, tmp_path):
         {
             "uid": ["boamp-0"],
             "dateDerniereModification": [date(2026, 11, 20)],
+            "statut": ["ouvert"],
             "ajoute_le": [ref_ajoute_le],
             "modification_ajoutee_le": [ref_modif],
         }
@@ -300,6 +302,53 @@ def test_dates_ajoute_le_modification_ajoutee_le(fake_datagouv, env, tmp_path):
         assert nouveaux.height > 0
         assert (nouveaux["ajoute_le"] == run_ts).all()
         assert (nouveaux["modification_ajoutee_le"] == run_ts).all()
+
+
+def test_annulation_sans_nouvel_avis_renouvelle_la_modification(
+    fake_datagouv, env, tmp_path
+):
+    """Une consultation connue qui passe à « annule » sans changer de
+    dateDerniereModification (plateforme scrapée) : nouvelle version, donc
+    modification_ajoutee_le = run ; ajoute_le reste celui de la référence."""
+    run_ts = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)
+    env.monkeypatch.setattr(config, "RUN_TIMESTAMP", run_ts)
+    ref_ajoute_le = datetime(2026, 11, 10, 8, 0, tzinfo=timezone.utc)
+    ref_modif = datetime(2026, 11, 15, 9, 0, tzinfo=timezone.utc)
+    rid = _rid(env, "boamp")
+    df = pl.read_parquet(io.BytesIO(fake_datagouv.fichiers[rid]))
+    df = df.with_columns(
+        pl.when(pl.col("uid") == "boamp-1")
+        .then(pl.lit("annule"))
+        .otherwise(pl.col("statut"))
+        .alias("statut")
+    )
+    buf = io.BytesIO()
+    df.write_parquet(buf)
+    fake_datagouv.fichiers[rid] = buf.getvalue()
+    ref = tmp_path / "ref_annulation" / "deao.parquet"
+    ref.parent.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "uid": ["boamp-0", "boamp-1"],
+            "dateDerniereModification": pl.Series([None, None], dtype=pl.Date),
+            "statut": ["ouvert", "ouvert"],
+            "ajoute_le": [ref_ajoute_le] * 2,
+            "modification_ajoutee_le": [ref_modif] * 2,
+        }
+    ).write_parquet(ref)
+    _patch_reference(env.monkeypatch, ref)
+
+    deao_processing()
+
+    df = pl.read_parquet(env.dist / "closed" / "deao.parquet")
+    dates = {
+        uid: (ajoute, modif)
+        for uid, ajoute, modif in df.select(
+            "uid", "ajoute_le", "modification_ajoutee_le"
+        ).iter_rows()
+    }
+    assert dates["boamp-0"] == (ref_ajoute_le, ref_modif)
+    assert dates["boamp-1"] == (ref_ajoute_le, run_ts)
 
 
 def test_ancienne_source_sans_colonnes_dates(fake_datagouv, env):

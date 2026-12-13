@@ -125,7 +125,7 @@
       "type": "date",
       "name": "dateDerniereModification",
       "title": "Date de dernière modification",
-      "description": "Date du dernier rectificatif ou de l'annulation. Nulle s'il n'y a que l'avis initial.",
+      "description": "Date du dernier rectificatif ou de l'annulation. Pour les plateformes de profil d'acheteur scrapées : date du passage où un changement de date limite ou de nombre de lots, ou l'annulation, a été constaté. Nulle s'il n'y a que l'avis initial.",
       "short_title": "Date modif.",
       "format": "default"
     },
@@ -350,7 +350,7 @@
       "type": "datetime-utc",
       "name": "modification_ajoutee_le",
       "title": "Modification ajoutée le",
-      "description": "Date et heure (UTC) du run où cette version de l'appel d'offres (identifiée par sa clé de modification, dateDerniereModification) apparaît pour la première fois dans les données publiées. Nulle pour les versions déjà connues de la référence.",
+      "description": "Date et heure (UTC) du run où cette version de l'appel d'offres (identifiée par dateDerniereModification et l'état annulé) apparaît pour la première fois dans les données publiées : un rectificatif ou une annulation la renouvelle. Nulle pour les versions déjà connues de la référence.",
       "short_title": "Modif. ajoutée le"
     }
   ]

@@ -21,7 +21,9 @@ from src.tasks.deao.sources_publiees import (
 from src.tasks.output import sink_to_files
 from src.tasks.publish import publish_deao_to_datagouv, should_publish_deao
 from src.tasks.track_changes import (
+    CLE_VERSION_DEAO,
     ajouter_dates,
+    cle_version_deao,
     extraire_etat_reference,
     telecharger_reference_deao,
 )
@@ -108,11 +110,11 @@ def deao_processing(run_date: str | None = None) -> None:
         if publication_autorisee():
             _verifier_identifiants()
 
-        # Référence publiée (ressource parquet du dataset a ouvert), téléchargée
+        # Référence publiée (ressource parquet du dataset b complet), téléchargée
         # avant tout traitement : si elle est indisponible, ReferenceIndisponible
         # arrête le run ici, avant toute publication (la publication n'a lieu qu'en
         # fin de flow) — on ne publie jamais de dates erronées (issue #205).
-        logger.info("Téléchargement de la référence publiée (dataset a ouvert)...")
+        logger.info("Téléchargement de la référence publiée (dataset b complet)...")
         ref_path = telecharger_reference_deao(config.DEAO_DATA_DIR / "reference")
 
         # Étapes 1 à 3 : toute erreur survient avant la moindre publication.
@@ -136,19 +138,27 @@ def deao_processing(run_date: str | None = None) -> None:
         if not frames:
             raise RuntimeError("Aucune source DEAO exploitable.")
 
-        # uid et dateDerniereModification sont déjà présents dans chaque source
-        # publiée (schéma publié, vérifié par _verifier_fichier) : calcul de
+        # uid, dateDerniereModification et statut sont déjà présents dans chaque
+        # source publiée (schéma publié, vérifié par _verifier_fichier) : calcul de
         # ajoute_le / modification_ajoutee_le par comparaison à la référence, ici
-        # avant le dédoublonnage (qui ne touche ni uid ni dateDerniereModification),
-        # pour que l'agrégat Open Data (a) — concaténation des seules sources
-        # open_data — et l'agrégat complet (b) en héritent tous deux (issue #205).
+        # avant le dédoublonnage (qui ne touche ni uid, ni dateDerniereModification,
+        # ni statut), pour que l'agrégat Open Data (a) — concaténation des seules
+        # sources open_data — et l'agrégat complet (b) en héritent tous deux
+        # (issue #205). La version est (dateDerniereModification, annulé) : voir
+        # `cle_version_deao`.
         etat = extraire_etat_reference(
-            pl.scan_parquet(ref_path), "dateDerniereModification"
+            pl.scan_parquet(ref_path).with_columns(cle_version_deao()),
+            CLE_VERSION_DEAO,
         )
         frames = {
             code: ajouter_dates(
-                frame.lazy(), etat, config.RUN_TIMESTAMP, "dateDerniereModification"
-            ).collect()
+                frame.lazy().with_columns(cle_version_deao()),
+                etat,
+                config.RUN_TIMESTAMP,
+                CLE_VERSION_DEAO,
+            )
+            .drop(CLE_VERSION_DEAO)
+            .collect()
             for code, frame in frames.items()
         }
 

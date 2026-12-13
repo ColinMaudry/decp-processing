@@ -5,8 +5,8 @@ référence publiée (dernier parquet connu) puis calcul des colonnes
 - DECP : dernier objet S3 sous le prefix `decp/` (publié par
   `publish_to_s3(file=..., prefix=f"decp/{DATE_NOW}/decp.parquet")`), avec repli
   sur la ressource parquet du dataset data.gouv.fr.
-- DEAO : pas de miroir S3, la ressource parquet du dataset ouvert data.gouv.fr
-  directement.
+- DEAO : pas de miroir S3, la ressource parquet du dataset complet (b) data.gouv.fr
+  directement : il contient aussi les plateformes scrapées, absentes du dataset (a).
 
 Si aucune source n'est lisible, `ReferenceIndisponible` est levée : le run doit
 échouer avant toute publication (on ne publie jamais de dates erronées).
@@ -185,7 +185,9 @@ def telecharger_reference_decp(dest_dir: Path) -> Path:
 
 
 def telecharger_reference_deao(dest_dir: Path) -> Path:
-    """Télécharge la référence DEAO (ressource parquet du dataset ouvert data.gouv.fr).
+    """Télécharge la référence DEAO : ressource parquet du dataset complet (b)
+    data.gouv.fr, qui contient toutes les sources (le dataset ouvert (a) n'a ni les
+    plateformes scrapées, ni donc leurs dates d'ajout).
 
     Pas de miroir S3 pour DEAO. Lève ReferenceIndisponible si la source échoue.
     """
@@ -193,17 +195,33 @@ def telecharger_reference_deao(dest_dir: Path) -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
     try:
         return _telecharger_ressource_datagouv(
-            config.DEAO_OPEN_DATASET_ID,
-            config.DEAO_PARQUET_RESOURCE_ID,
+            config.DEAO_CLOSED_DATASET_ID,
+            config.DEAO_CLOSED_PARQUET_RESOURCE_ID,
             dest_dir,
             "deao.parquet",
         )
     except Exception as e:
         raise ReferenceIndisponible(
             "Référence DEAO indisponible sur data.gouv.fr "
-            f"(dataset {config.DEAO_OPEN_DATASET_ID!r}, ressource "
-            f"{config.DEAO_PARQUET_RESOURCE_ID!r}) : {e!r}"
+            f"(dataset {config.DEAO_CLOSED_DATASET_ID!r}, ressource "
+            f"{config.DEAO_CLOSED_PARQUET_RESOURCE_ID!r}) : {e!r}"
         ) from e
+
+
+# Clé de version d'un appel d'offres (DEAO) : date du dernier rectificatif ou de
+# l'annulation, et état annulé. Une annulation sans nouvel avis (plateformes scrapées :
+# consultation disparue) ou publiée le jour d'un rectificatif change donc la version.
+CLE_VERSION_DEAO = "_cleVersion"
+
+
+def cle_version_deao() -> pl.Expr:
+    return pl.concat_str(
+        [
+            pl.col("dateDerniereModification").cast(pl.String).fill_null(""),
+            (pl.col("statut") == "annule").fill_null(False).cast(pl.String),
+        ],
+        separator="|",
+    ).alias(CLE_VERSION_DEAO)
 
 
 def telecharger_reference(which: str, dest_dir: Path) -> Path:

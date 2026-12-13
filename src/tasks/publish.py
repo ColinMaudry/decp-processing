@@ -231,8 +231,8 @@ def publish_deao_to_datagouv(dist_dir: Path) -> None:
     logger = get_logger(level=LOG_LEVEL)
     dist_dir = Path(dist_dir)
     uploads = [
-        (dist_dir / "deao.parquet", config.DEAO_PARQUET_RESOURCE_ID),
-        (dist_dir / "deao.csv.gz", config.DEAO_CSV_RESOURCE_ID),
+        (dist_dir / "deao.parquet", config.DEAO_OPEN_PARQUET_RESOURCE_ID),
+        (dist_dir / "deao.csv.gz", config.DEAO_OPEN_CSV_RESOURCE_ID),
         (dist_dir / "schema.json", config.DEAO_SCHEMA_RESOURCE_ID),
     ]
     echecs = []

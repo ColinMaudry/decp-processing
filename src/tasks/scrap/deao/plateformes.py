@@ -169,6 +169,48 @@ def controlee_expr(publiees_depuis: date | None) -> pl.Expr:
     return pl.col("datePublicationInitiale") >= pl.lit(publiees_depuis)
 
 
+def _version(df: pl.DataFrame) -> pl.DataFrame:
+    """Par consultation : date limite, nombre de lots et date de dernière modification."""
+    return df.group_by("id").agg(
+        pl.col("dateLimiteReponse").drop_nulls().first().alias("_limite"),
+        (pl.col("lotId") != "0").fill_null(True).sum().alias("_lots"),
+        pl.col("dateDerniereModification").drop_nulls().max().alias("_ddm"),
+    )
+
+
+def dater_modifications(
+    precedent: pl.DataFrame, nouvelles: pl.DataFrame, today: date
+) -> pl.DataFrame:
+    """`dateDerniereModification` des lignes relues : `today` si la consultation était
+    connue avec une autre date limite ou un autre nombre de lots, sinon celle du
+    fichier précédent (nulle pour une consultation nouvelle)."""
+    if not nouvelles.height:
+        return nouvelles
+    avant = _version(precedent)
+    apres = _version(nouvelles).select("id", "_limite", "_lots")
+    modifiee = pl.col("_limite").ne_missing(pl.col("_limite_avant")) | (
+        pl.col("_lots") != pl.col("_lots_avant")
+    )
+    dates = apres.join(
+        avant.rename(lambda c: c if c == "id" else f"{c}_avant"), on="id", how="inner"
+    ).select(
+        "id",
+        pl.when(modifiee)
+        .then(pl.lit(today))
+        .otherwise(pl.col("_ddm_avant"))
+        .alias("_ddm"),
+    )
+    return (
+        nouvelles.join(dates, on="id", how="left")
+        .with_columns(
+            pl.coalesce("_ddm", "dateDerniereModification").alias(
+                "dateDerniereModification"
+            )
+        )
+        .drop("_ddm")
+    )
+
+
 def fusionner(
     precedent: pl.DataFrame,
     nouvelles: pl.DataFrame,
@@ -185,11 +227,15 @@ def fusionner(
     une date limite passée à cet instant, même plus tôt dans la journée, clôt la
     consultation au lieu de l'annuler. `publiees_depuis` : la liste ne couvre que les
     consultations mises en ligne depuis cette date ; les plus anciennes absentes ne
-    sont pas annulées (une consultation déjà annulée le reste)."""
+    sont pas annulées (une consultation déjà annulée le reste).
+
+    `dateDerniereModification` passe à `today` pour une consultation relue dont la date
+    limite ou le nombre de lots a changé, et pour une consultation qui devient annulée
+    (ou cesse de l'être) : `modification_ajoutee_le` en dépend."""
     if instant is None:
         instant = _fin_de_journee(today)
     precedent = _conformer(precedent)
-    nouvelles = _conformer(nouvelles)
+    nouvelles = dater_modifications(precedent, _conformer(nouvelles), today)
     ids_nouveaux = nouvelles["id"].to_list()
     gardees = precedent.filter(~pl.col("id").is_in(ids_nouveaux))
     df = pl.concat(
@@ -222,6 +268,15 @@ def fusionner(
         .then(pl.lit("clos"))
         .otherwise(statut_temporel_expr(today, delai_jours))
         .alias("statut")
+    )
+    bascule_annulation = pl.col("statut_prec").is_not_null() & (
+        (pl.col("statut") == "annule") != (pl.col("statut_prec") == "annule")
+    )
+    df = df.with_columns(
+        pl.when(bascule_annulation)
+        .then(pl.lit(today))
+        .otherwise(pl.col("dateDerniereModification"))
+        .alias("dateDerniereModification")
     )
     # `uid` doit rester unique (une consultation lue deux fois pendant la pagination).
     df = df.unique("uid", keep="last", maintain_order=True)
