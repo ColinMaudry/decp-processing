@@ -1,3 +1,9 @@
+##### 2.18.2
+
+- les ressources de scrap attribution écrasent les ressources mensuelles existantes plutot que d'en créer de nouvelles
+- meilleure gestion de la programmation des scraps d'appels d'offres
+- renommage logique des déploiements et des flows
+
 ##### 2.18.1
 
 - Correction d'un bug de duplication des données lié à #205
