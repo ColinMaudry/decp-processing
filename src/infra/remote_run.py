@@ -23,12 +23,12 @@ class Provider(Protocol):
         *,
         name: str,
         instance_type: str,
-        data_volume_id: str,
+        data_volume_id: str | None,
         user_data: str,
         tags: list[str],
     ) -> Instance: ...
 
-    def delete_instance(self, instance_id: str, data_volume_id: str) -> None: ...
+    def delete_instance(self, instance_id: str, data_volume_id: str | None) -> None: ...
 
     def list_instances(self, tags: list[str]) -> list[Instance]: ...
 
@@ -56,13 +56,14 @@ class RemoteRunConfig:
     deployment: str
     launcher_run_id: str
     instance_type: str
-    data_volume_id: str
+    data_volume_id: str | None  # None = instance sans volume de données
     volume_names: dict[str, str]
     user_data: str
     dist_dir: Path | None
     start_timeout: timedelta
     max_duration: timedelta
     poll_interval: timedelta = timedelta(seconds=30)
+    avec_volume: bool = True  # False → tag `sans-volume` sur l'instance
 
 
 def _env_depuis_tags(tags: list[str]) -> str:
@@ -88,7 +89,8 @@ def cleanup_orphans(
     mapping `volume_names` (env → nom de volume, ex. SCALEWAY_DATA_VOLUME_NAMES)
     doit couvrir tous les environnements du projet, sinon l'instance serait
     détruite sans détacher son volume. Un env absent du mapping est donc
-    ignoré : `delete_instance` exige un vrai volume, jamais une chaîne vide.
+    ignoré. Les instances taguées `sans-volume` (créées sans volume de
+    données) sont détruites avec `data_volume_id=None`.
     Retourne les ids détruits.
     """
     detruits: list[str] = []
@@ -96,6 +98,10 @@ def cleanup_orphans(
         env_instance = _env_depuis_tags(instance.tags)
         trop_ancienne = (now - instance.created_at) > max_age
         if not (env_instance == env or trop_ancienne):
+            continue
+        if "sans-volume" in instance.tags:
+            provider.delete_instance(instance.id, None)
+            detruits.append(instance.id)
             continue
         nom_volume = volume_names.get(env_instance)
         if nom_volume is None:
@@ -214,12 +220,15 @@ def execute_remote_run(
     if orphelins:
         logger.info(f"Instances orphelines détruites avant création : {orphelins}")
 
+    tags = ["decp-processing", f"env:{cfg.env}", f"flow-run:{cfg.launcher_run_id}"]
+    if not cfg.avec_volume:
+        tags.append("sans-volume")
     instance = provider.create_instance(
         name=f"decp-processing-{cfg.env}-{cfg.launcher_run_id}",
         instance_type=cfg.instance_type,
         data_volume_id=cfg.data_volume_id,
         user_data=cfg.user_data,
-        tags=["decp-processing", f"env:{cfg.env}", f"flow-run:{cfg.launcher_run_id}"],
+        tags=tags,
     )
     logger.info(f"Instance {instance.id} créée ({instance.ip})")
 

@@ -66,7 +66,7 @@ class ProviderAvecRetry:
     def create_instance(self, **kwargs) -> Instance:
         return self._provider.create_instance(**kwargs)
 
-    def delete_instance(self, instance_id: str, data_volume_id: str) -> None:
+    def delete_instance(self, instance_id: str, data_volume_id: str | None) -> None:
         self._provider.delete_instance(instance_id, data_volume_id)
 
     def list_instances(self, tags: list[str]) -> list[Instance]:
@@ -157,13 +157,14 @@ def _make_fetch_boot_log(provider: ScalewayProvider, launcher_run_id: str):
     return fetch_boot_log
 
 
-def _make_trigger(deployment: str, env: str):
+def _make_trigger(deployment: str, env: str, run_parameters: dict | None = None):
     def trigger() -> str:
         run = run_deployment(
             deployment,
             timeout=0,
             as_subflow=True,
             flow_run_name=f"decp-{env}-{deployment}",
+            parameters=run_parameters or {},
         )
         return str(run.id)
 
@@ -238,6 +239,31 @@ def valider_env_instance() -> None:
         )
 
 
+def _limite_concurrence(env: str, avec_volume: bool) -> str:
+    """Nom de la limite de concurrence globale acquise par le lanceur.
+
+    Avec volume (`volume-<env>`) : le volume Block Storage ne s'attache qu'à
+    une seule instance à la fois. Sans volume (`scaleway-<env>`) : sérialise
+    quand même les instances du même environnement (coût, charge réseau).
+    """
+    return f"volume-{env}" if avec_volume else f"scaleway-{env}"
+
+
+def _env_vars_instance(
+    avec_volume: bool, env_externes: dict[str, str]
+) -> dict[str, str]:
+    """Variables de chemins sur l'instance : /data (volume) ou /work (disque éphémère)."""
+    racine = "/data" if avec_volume else "/work/data"
+    return {
+        "DECP_DATA_DIR": racine,
+        "PREFECT_HOME": f"{racine}/.prefect",
+        "DECP_DIST_DIR": "/work/dist",
+        "DEAO_DATA_DIR": f"{racine}/deao",
+        "DEAO_DIST_DIR": "/work/dist/deao",
+        **env_externes,
+    }
+
+
 @flow(log_prints=True)
 def run_on_scaleway(
     env: str,
@@ -247,22 +273,30 @@ def run_on_scaleway(
     instance_type: str = "MEMORY3-X8C-64G",
     start_timeout_minutes: int = 20,
     max_duration_hours: int = 4,
+    avec_volume: bool = True,
+    run_parameters: dict | None = None,
 ) -> None:
-    """Exécute `deployment` (branche `branch`) sur une instance éphémère."""
+    """Exécute `deployment` (branche `branch`) sur une instance éphémère.
+
+    `avec_volume=False` : instance sans volume Block Storage — pour les flows
+    dont les données viennent de S3 / data.gouv.fr (ex.
+    scrap-appels-doffres-closed) ; les répertoires de données passent sur le
+    disque éphémère (/work) et aucune donnée n'est rapatriée (`dist_dir=None`).
+    """
     valider_env_instance()
     launcher_run_id = str(get_run_context().flow_run.id)
-    with concurrency(f"volume-{env}", raise_on_lease_renewal_failure=False):
+    with concurrency(
+        _limite_concurrence(env, avec_volume), raise_on_lease_renewal_failure=False
+    ):
         provider = ScalewayProvider()
-        data_volume_id = provider.volume_id(SCALEWAY_DATA_VOLUME_NAMES[env])
+        data_volume_id = (
+            provider.volume_id(SCALEWAY_DATA_VOLUME_NAMES[env]) if avec_volume else None
+        )
 
-        env_vars = {
-            "DECP_DATA_DIR": "/data",
-            "PREFECT_HOME": "/data/.prefect",
-            "DECP_DIST_DIR": "/work/dist",
-        }
-        for name in INSTANCE_ENV_VARS:
-            if os.environ.get(name):
-                env_vars[name] = os.environ[name]
+        env_vars = _env_vars_instance(
+            avec_volume,
+            {n: os.environ[n] for n in INSTANCE_ENV_VARS if os.environ.get(n)},
+        )
 
         user_data = render_user_data(
             env=env,
@@ -283,12 +317,13 @@ def run_on_scaleway(
             dist_dir=Path(dist_dir) if dist_dir else None,
             start_timeout=timedelta(minutes=start_timeout_minutes),
             max_duration=timedelta(hours=max_duration_hours),
+            avec_volume=avec_volume,
         )
 
         execute_remote_run(
             cfg,
             provider=ProviderAvecRetry(provider),
-            trigger=_make_trigger(deployment, env),
+            trigger=_make_trigger(deployment, env, run_parameters),
             get_state=_get_state,
             cancel=_cancel,
             sync_dist=_make_sync_dist(),

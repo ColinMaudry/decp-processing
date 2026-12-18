@@ -1,15 +1,20 @@
 #!/bin/bash
 set -euxo pipefail
-set -- /dev/disk/by-id/*${VOLUME_ID}*
-if [ ! -e "$$1" ]; then
-    echo "Aucun périphérique /dev/disk/by-id ne correspond au volume ${VOLUME_ID}" >&2
-    exit 1
+mkdir -p /work
+if [ -n "${VOLUME_ID}" ]; then
+    # Volume de données Block Storage attaché (déploiements avec volume) :
+    # on le monte sur /data. Sans volume (VOLUME_ID vide), /work suffit.
+    set -- /dev/disk/by-id/*${VOLUME_ID}*
+    if [ ! -e "$$1" ]; then
+        echo "Aucun périphérique /dev/disk/by-id ne correspond au volume ${VOLUME_ID}" >&2
+        exit 1
+    fi
+    DEV=$$1
+    blkid "$$DEV" || mkfs.ext4 -L decp-data "$$DEV"
+    mkdir -p /data
+    echo "$$DEV /data ext4 defaults,nofail 0 2" >> /etc/fstab
+    mount /data
 fi
-DEV=$$1
-blkid "$$DEV" || mkfs.ext4 -L decp-data "$$DEV"
-mkdir -p /data /work
-echo "$$DEV /data ext4 defaults,nofail 0 2" >> /etc/fstab
-mount /data
 install -d -m 700 /root/.ssh
 echo '${SSH_PUBLIC_KEY}' >> /root/.ssh/authorized_keys
 cat > /etc/decp.env <<'EOF'

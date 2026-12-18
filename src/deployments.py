@@ -16,8 +16,10 @@ from prefect.schedules import Cron, Interval
 # - les variables d'environnement d'instance (DECP_DIST_DIR, DECP_DATA_DIR)
 #   viennent du user-data de l'instance, pas des `job_variables`.
 #
-# Les déploiements DEAO, eux, tournent directement sur le pool `local`
-# (serveur principal), sans instance Scaleway.
+# Les déploiements DEAO tournent directement sur le pool `local` (serveur
+# principal), sauf `scrap-appels-doffres-closed` en prod : lanceur vers une
+# instance Scaleway éphémère SANS volume (données SIRENE/COG/DCE depuis S3,
+# sources publiées depuis data.gouv.fr).
 #
 # Tags (voir la spec DEAO) : produit (`attributions`, `appels-offres`), étape
 # (`scrap`, `traitement`, `referentiel`), source, environnement (`prod`, `dev`).
@@ -79,6 +81,10 @@ def deao_deployment_specs() -> list[dict]:
     specs = []
     for nom, entrypoint, schedules, limite, tags, description in flows:
         for env in ("prod", "dev"):
+            if nom == "scrap-appels-doffres-closed" and env == "prod":
+                # En prod, scrap-appels-doffres-closed passe par un lanceur
+                # Scaleway (voir ci-dessous) ; le dev reste sur le pool local.
+                continue
             spec = {
                 "entrypoint": entrypoint,
                 "branch": "main" if env == "prod" else "dev",
@@ -101,6 +107,62 @@ def deao_deployment_specs() -> list[dict]:
             if limite is not None:
                 spec["concurrency_limit"] = limite
             specs.append(spec)
+
+    # scrap-appels-doffres-closed en prod : lanceur (pool local) vers une
+    # instance Scaleway éphémère SANS volume — pool `scaleway-prod` pour le run.
+    # DEAO_DATA_DIR / DEAO_DIST_DIR de l'instance viennent du user-data
+    # (/work/...), pas des job_variables.
+    closed = "src/flows/scrap_appels_doffres_closed.py:scrap_appels_doffres_closed"
+    tags_closed = ["appels-offres", "scrap", "prod"]
+    specs.append(
+        {
+            "entrypoint": LAUNCHER,
+            "branch": "main",
+            "name": "scrap-appels-doffres-closed",
+            "description": (
+                "DEAO : scrapers de plateformes puis traitement, sur une "
+                "instance Scaleway éphémère sans volume."
+            ),
+            "work_pool_name": "local",
+            "schedules": [
+                _cron(
+                    "0 8,16 * * 1-6",
+                    parameters={"run_parameters": {"mode": "week"}},
+                    slug="week",
+                ),
+                _cron(
+                    "0 12 * * 0",
+                    parameters={"run_parameters": {"mode": "all"}},
+                    slug="all",
+                ),
+            ],
+            "concurrency_limit": 1,
+            "parameters": {
+                "env": "prod",
+                "deployment": (
+                    "scrap-appels-doffres-closed/scrap-appels-doffres-closed-exec-prod"
+                ),
+                "branch": "main",
+                "dist_dir": None,
+                "avec_volume": False,
+            },
+            "tags": tags_closed,
+        }
+    )
+    specs.append(
+        {
+            "entrypoint": closed,
+            "branch": "main",
+            "name": "scrap-appels-doffres-closed-exec-prod",
+            "description": (
+                "Exécution de scrap_appels_doffres_closed sur l'instance "
+                "Scaleway éphémère de prod (sans volume)."
+            ),
+            "work_pool_name": "scaleway-prod",
+            "job_variables": {"env": {"DECP_PROCESSING_PUBLISH": "True"}},
+            "tags": tags_closed,
+        }
+    )
     return specs
 
 

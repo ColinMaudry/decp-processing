@@ -1,3 +1,7 @@
+##### 2.18.3
+
+- `scrap_appels_doffres_closed` s'exécute en prod sur une instance Scaleway éphémère **sans volume** Block Storage
+
 ##### 2.18.2
 
 - les ressources de scrap attribution écrasent les ressources mensuelles existantes plutot que d'en créer de nouvelles

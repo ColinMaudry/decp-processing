@@ -206,3 +206,32 @@ def test_volume_id():
     block.list_volumes.return_value.volumes = []
     with pytest.raises(LookupError):
         p.volume_id("absent")
+
+
+def test_create_instance_sans_volume_ne_met_que_le_boot():
+    api = MagicMock()
+    api.create_server.return_value.server = _serveur("stopped")
+    api.wait_instance_server.return_value.server = _serveur("running")
+    api.get_server.return_value.server = _serveur("running")
+    p = ScalewayProvider(instance_api=api, block_api=MagicMock(), zone="fr-par-1")
+
+    p.create_instance(
+        name="decp",
+        instance_type="POP2-HM-8C-64G",
+        data_volume_id=None,
+        user_data="ud",
+        tags=["decp", "sans-volume"],
+    )
+
+    kw = api.create_server.call_args.kwargs
+    assert set(kw["volumes"]) == {"0"}  # pas de volume de données attaché
+
+
+def test_delete_instance_sans_volume_ne_detache_rien():
+    api = _api_pour_delete()
+    p = ScalewayProvider(instance_api=api, block_api=MagicMock(), zone="fr-par-1")
+
+    p.delete_instance("srv", None)
+
+    api.detach_server_volume.assert_not_called()
+    api.delete_server.assert_called_once_with(server_id="srv", zone="fr-par-1")

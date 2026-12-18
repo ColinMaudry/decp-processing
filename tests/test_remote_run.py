@@ -401,3 +401,36 @@ def test_echec_du_boot_log_ne_masque_pas_le_diagnostic(caplog):
     assert "Délai de démarrage" in caplog.text
     assert "ssh en panne" in caplog.text
     assert [c[0] for c in provider.calls] == ["create_instance", "delete_instance"]
+
+
+def test_run_sans_volume_tag_sans_volume_et_delete_sans_volume():
+    provider = FakeProvider()
+    cfg = _config()
+    cfg.avec_volume = False
+    cfg.data_volume_id = None
+
+    res = _lancer(cfg, provider, etats=[RunState.COMPLETED])
+
+    assert res.erreur is None
+    create = next(c for c in provider.calls if c[0] == "create_instance")
+    assert create[3] is None  # data_volume_id None
+    assert "sans-volume" in create[4]  # tags
+    delete = next(c for c in provider.calls if c[0] == "delete_instance")
+    assert delete[2] is None  # pas de volume à détacher
+
+
+def test_orphelin_sans_volume_detruit_avec_none():
+    orphelin = Instance(
+        id="sv",
+        ip="1.2.3.4",
+        tags=["decp-processing", "env:prod", "sans-volume"],
+        created_at=MAINTENANT,
+    )
+    provider = FakeProvider([orphelin])
+
+    detruits = cleanup_orphans(
+        provider, "prod", MAINTENANT, timedelta(hours=4), {"prod": "decp-data-prod"}
+    )
+
+    assert detruits == ["sv"]
+    assert provider.calls == [("delete_instance", "sv", None)]

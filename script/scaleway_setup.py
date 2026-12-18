@@ -12,8 +12,10 @@ Ressources créées :
 - volumes Block Storage `decp-data-prod` et `decp-data-dev` (30 Go, perf_iops 5000),
   dans la même zone que les futures instances ;
 - work pools Prefect `scaleway-prod` et `scaleway-dev` (type process) ;
-- limites de concurrence globales Prefect `volume-prod` et `volume-dev` (valeur 1),
-  utilisées par le lanceur (`prefect.concurrency.sync.concurrency`).
+- limites de concurrence globales Prefect `volume-prod`/`volume-dev` et
+  `scaleway-prod`/`scaleway-dev` (valeur 1), utilisées par le lanceur
+  (`prefect.concurrency.sync.concurrency`) : `volume-*` pour les instances avec
+  volume Block Storage, `scaleway-*` pour les instances sans volume.
 """
 
 import asyncio
@@ -47,7 +49,12 @@ TAILLE_VOLUME = 30_000_000_000  # octets (30 Go)
 PERF_IOPS = 5000
 NOMS_VOLUMES = tuple(SCALEWAY_DATA_VOLUME_NAMES.values())
 NOMS_POOLS = ("scaleway-prod", "scaleway-dev")
-NOMS_LIMITES = ("volume-prod", "volume-dev")
+NOMS_LIMITES = (
+    "volume-prod",
+    "volume-dev",
+    "scaleway-prod",
+    "scaleway-dev",
+)
 LIMITE_VOLUME = 1
 
 

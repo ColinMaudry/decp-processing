@@ -100,3 +100,33 @@ def test_get_state_mappe_les_etats_prefect(nom, attendu):
     with patch("src.flows.launcher.get_client") as get_client_mock:
         get_client_mock.return_value.__enter__ = lambda s: client
         assert _get_state("11111111-2222-3333-4444-555555555555") is attendu
+
+
+def test_limite_concurrence_volume_ou_scaleway():
+    from src.flows.launcher import _limite_concurrence
+
+    assert _limite_concurrence("prod", True) == "volume-prod"
+    assert _limite_concurrence("dev", True) == "volume-dev"
+    assert _limite_concurrence("prod", False) == "scaleway-prod"
+    assert _limite_concurrence("dev", False) == "scaleway-dev"
+
+
+def test_env_vars_instance_avec_volume():
+    from src.flows.launcher import _env_vars_instance
+
+    v = _env_vars_instance(True, {})
+    assert v["DECP_DATA_DIR"] == "/data"
+    assert v["PREFECT_HOME"] == "/data/.prefect"
+    assert v["DEAO_DATA_DIR"] == "/data/deao"
+    assert v["DEAO_DIST_DIR"] == "/work/dist/deao"
+
+
+def test_env_vars_instance_sans_volume_sur_work_et_vars_externes_gardees():
+    from src.flows.launcher import _env_vars_instance
+
+    v = _env_vars_instance(False, {"S3_BUCKET": "b"})
+    assert v["DECP_DATA_DIR"] == "/work/data"
+    assert v["PREFECT_HOME"] == "/work/data/.prefect"
+    assert v["DEAO_DATA_DIR"] == "/work/data/deao"
+    assert v["DECP_DIST_DIR"] == "/work/dist"
+    assert v["S3_BUCKET"] == "b"

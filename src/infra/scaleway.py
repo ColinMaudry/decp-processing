@@ -77,36 +77,38 @@ class ScalewayProvider:
         *,
         name: str,
         instance_type: str,
-        data_volume_id: str,
+        data_volume_id: str | None,
         user_data: str,
         tags: list[str],
     ) -> Instance:
         api = self.instance_api
+        volumes: dict[str, VolumeServerTemplate] = {
+            # Volume boot : template minimal exigé par l'API (le CLI
+            # Scaleway envoie pareil) — `boot` et `name` en plus déclenchent
+            # « cannot create a raw SBS volume ». Le label debian_bookworm
+            # résout vers une image à root volume SBS.
+            "0": VolumeServerTemplate(
+                volume_type="sbs_volume",
+                size=TAILLE_VOLUME_BOOT,
+                # boot=False par défaut dans le SDK : il faut None pour
+                # l'exclure du payload.
+                boot=None,
+            ),
+        }
+        if data_volume_id is not None:
+            # Volume de données existant : id seul. `size` doit être None
+            # explicitement (le SDK met 0 par défaut et l'API refuse
+            # « id » et « size » sur un même volume).
+            volumes["1"] = VolumeServerTemplate(
+                id=data_volume_id, volume_type="sbs_volume", size=None
+            )
         server = api.create_server(
             zone=self.zone,
             commercial_type=instance_type,
             name=name,
             dynamic_ip_required=True,
             image="debian_bookworm",
-            volumes={
-                # Volume boot : template minimal exigé par l'API (le CLI
-                # Scaleway envoie pareil) — `boot` et `name` en plus déclenchent
-                # « cannot create a raw SBS volume ». Le label debian_bookworm
-                # résout vers une image à root volume SBS.
-                "0": VolumeServerTemplate(
-                    volume_type="sbs_volume",
-                    size=TAILLE_VOLUME_BOOT,
-                    # boot=False par défaut dans le SDK : il faut None pour
-                    # l'exclure du payload.
-                    boot=None,
-                ),
-                # Volume de données existant : id seul. `size` doit être None
-                # explicitement (le SDK met 0 par défaut et l'API refuse
-                # « id » et « size » sur un même volume).
-                "1": VolumeServerTemplate(
-                    id=data_volume_id, volume_type="sbs_volume", size=None
-                ),
-            },
+            volumes=volumes,
             tags=tags,
         ).server
         api.set_server_user_data(
@@ -123,13 +125,14 @@ class ScalewayProvider:
         server = api.get_server(server_id=server.id, zone=self.zone).server
         return _instance(server)
 
-    def delete_instance(self, instance_id: str, data_volume_id: str) -> None:
+    def delete_instance(self, instance_id: str, data_volume_id: str | None) -> None:
         """Détruit l'instance ; idempotent sur l'état du serveur.
 
         POWEROFF n'est envoyé que sur un serveur `running` : l'API le refuse
         sur un serveur déjà `stopped` (échec de destruction précédent, arrêt
         manuel), ce qui bloquerait les runs suivants. Le volume de données
-        n'est détaché qu'une fois l'état `stopped` confirmé.
+        n'est détaché qu'une fois l'état `stopped` confirmé, et seulement
+        s'il y en a un (`data_volume_id` None = instance sans volume).
 
         La destruction passe par `delete_server` (DELETE) : l'action
         `terminate` est refusée par l'API sur un serveur `stopped`
@@ -144,9 +147,10 @@ class ScalewayProvider:
                 server_id=instance_id, zone=self.zone, action=ServerAction.POWEROFF
             )
         self._attendre(instance_id, etat_attendu="stopped")
-        api.detach_server_volume(
-            server_id=instance_id, volume_id=data_volume_id, zone=self.zone
-        )
+        if data_volume_id is not None:
+            api.detach_server_volume(
+                server_id=instance_id, volume_id=data_volume_id, zone=self.zone
+            )
         api.delete_server(server_id=instance_id, zone=self.zone)
         if boot_id is not None:
             # Le volume boot SBS reste « in_use » un moment après la
