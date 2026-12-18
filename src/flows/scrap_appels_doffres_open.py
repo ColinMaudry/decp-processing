@@ -70,7 +70,7 @@ def _geocoder_tolerant(today: date, stats: Counter):
     return referentiels.geocoder_tolerant(today, stats, geocoder_adresses)
 
 
-@flow(log_prints=True)
+@flow(log_prints=True, timeout_seconds=3 * 3600)
 def scrap_appels_doffres_open(run_date: str | None = None) -> None:
     logger = get_logger(level=LOG_LEVEL)
     logger.info("🚀  Début du flow scrap_appels_doffres_open")

@@ -8,6 +8,7 @@ import boto3
 from botocore.config import Config
 
 from src.config import (
+    DATA_DIR,
     LOG_LEVEL,
     RESOURCE_CACHE_DIR,
     S3_ACCESS_KEY_ID,
@@ -25,6 +26,9 @@ RESOURCE_CACHE_PREFIX = "resource_cache"
 SIRENE_PREFIX = "sirene"
 
 SIRENE_COMPLETE_MARKER = "_COMPLETE"
+
+# COG (produit par get_cog), stocké à côté des dossiers mensuels SIRENE
+COG_FILENAME = "code_officiel_geographique.parquet"
 
 
 def _s3_client():
@@ -195,3 +199,55 @@ def download_sirene_data():
         logger.info(f"Téléchargement de {key}...")
         _download_file(client, key, partial_dir / key.removeprefix(f"{prefix}/"))
     partial_dir.rename(SIRENE_DATA_DIR)
+
+
+def _s3_disponible(logger) -> bool:
+    """False si la configuration S3 est incomplète (ex. run local sans .env S3)."""
+    manquants = check_s3_config()
+    if manquants:
+        logger.warning(
+            f"S3 non configuré ({', '.join(manquants)}) : synchronisation ignorée."
+        )
+        return False
+    return True
+
+
+def cog_s3_key() -> str:
+    return f"{SIRENE_PREFIX}/{COG_FILENAME}"
+
+
+def upload_cog():
+    """Upload du COG (produit par get_cog) vers le bucket, sous le préfixe SIRENE."""
+    logger = get_logger(level=LOG_LEVEL)
+    if not _s3_disponible(logger):
+        return
+    local = DATA_DIR / COG_FILENAME
+    if not local.exists():
+        logger.warning(f"{local} absent : rien à uploader.")
+        return
+    client = _s3_client()
+    key = cog_s3_key()
+    if _list_keys(client, key).get(key) == local.stat().st_size:
+        logger.info(f"{key} déjà à jour dans le bucket.")
+        return
+    logger.info(f"Upload {key}...")
+    _upload_file(client, local, key)
+
+
+def download_cog():
+    """Télécharge le COG depuis le bucket s'il n'existe pas localement."""
+    logger = get_logger(level=LOG_LEVEL)
+    local = DATA_DIR / COG_FILENAME
+    if local.exists():
+        logger.info(f"{local} déjà présent localement.")
+        return
+    if not _s3_disponible(logger):
+        return
+    client = _s3_client()
+    key = cog_s3_key()
+    objects = _list_objects(client, key)
+    if key not in objects:
+        logger.info(f"Pas de COG dans le bucket ({key}) : get_cog exécutera en ligne.")
+        return
+    logger.info(f"Téléchargement de {key}...")
+    _download_file(client, key, local, last_modified=objects[key].get("LastModified"))

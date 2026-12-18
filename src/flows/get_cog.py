@@ -2,6 +2,7 @@ import polars as pl
 from prefect import flow
 
 from src.config import DATA_DIR, LOG_LEVEL
+from src.tasks.bucket_sync import COG_FILENAME, upload_cog
 from src.tasks.get import get_insee_cog_data
 from src.tasks.utils import get_logger
 
@@ -85,4 +86,5 @@ def get_cog():
         {"COM": "commune_code", "DEP": "departement_code", "REG": "region_code"}
     ).sort(by="commune_code")
 
-    df.write_parquet(DATA_DIR / "code_officiel_geographique.parquet")
+    df.write_parquet(DATA_DIR / COG_FILENAME)
+    upload_cog()

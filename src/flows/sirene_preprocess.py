@@ -5,12 +5,19 @@ from prefect import flow
 from prefect.transactions import transaction
 
 from src.config import (
+    DATA_DIR,
     DECP_PROCESSING_PUBLISH,
     LOG_LEVEL,
     SIRENE_DATA_DIR,
+    check_s3_config,
 )
 from src.flows.get_cog import get_cog
-from src.tasks.bucket_sync import upload_sirene_data
+from src.tasks.bucket_sync import (
+    COG_FILENAME,
+    download_cog,
+    download_sirene_data,
+    upload_sirene_data,
+)
 from src.tasks.get import (
     bootstrap_siret_latlong,
     get_etablissements,
@@ -48,6 +55,36 @@ def _parquet_est_a_jour(
         return False
     colonnes = set(pl.scan_parquet(path).collect_schema().names())
     return colonnes_requises <= colonnes and not (colonnes_interdites & colonnes)
+
+
+def assurer_referentiels() -> None:
+    """SIRENE du mois et COG présents localement.
+
+    Téléchargement depuis S3 d'abord ; si le dossier SIRENE du mois (ou le COG) n'y
+    est pas complet, prétraitement en ligne (sirene_preprocess / get_cog). Le nom
+    du dossier SIRENE porte le mois : des données S3 trop anciennes ne sont pas
+    téléchargées, le prétraitement en ligne reprend la main.
+    """
+    logger = get_logger(level=LOG_LEVEL)
+    s3_ok = not check_s3_config()
+    if not SIRENE_DATA_DIR.exists():
+        if s3_ok:
+            logger.info(f"{SIRENE_DATA_DIR} absent : téléchargement depuis S3...")
+            download_sirene_data()
+        if not SIRENE_DATA_DIR.exists():
+            logger.info(
+                f"{SIRENE_DATA_DIR} absent localement et sur S3 : "
+                "sirene_preprocess en ligne."
+            )
+            sirene_preprocess()
+    cog = DATA_DIR / COG_FILENAME
+    if not cog.exists():
+        if s3_ok:
+            logger.info(f"{cog} absent : téléchargement depuis S3...")
+            download_cog()
+        if not cog.exists():
+            logger.info(f"{cog} absent localement et sur S3 : get_cog en ligne.")
+            get_cog()
 
 
 @flow(log_prints=True)

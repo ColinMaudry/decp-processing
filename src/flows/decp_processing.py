@@ -15,12 +15,11 @@ from src.config import (
     MIN_FILESIZE,
     RESOURCE_CACHE_DIR,
     RUN_TIMESTAMP,
-    SIRENE_DATA_DIR,
     SOLO_DATASETS,
     TRACKED_DATASETS,
 )
 from src.flows.notify import notify_exception_by_email
-from src.flows.sirene_preprocess import sirene_preprocess
+from src.flows.sirene_preprocess import assurer_referentiels, sirene_preprocess
 from src.tasks.anomaly import detect_montant_anomalies
 from src.tasks.dataset_utils import list_resources
 from src.tasks.enrich import (
@@ -148,11 +147,9 @@ def decp_processing(enable_cache_removal: bool = True):
     lf = ajouter_dates(lf, etat, RUN_TIMESTAMP, "modification_id")
 
     logger.info("Ajout des données SIRENE...")
-    # Preprocessing des données SIRENE si :
-    # - le dossier n'existe pas encore (= les données n'ont pas déjà été preprocessed ce mois-ci)
-    # - on est au moins le 5 du mois (pour être sûr que les données SIRENE ont été mises à jour sur data.gouv.fr)
-    if not SIRENE_DATA_DIR.exists():
-        sirene_preprocess()
+    # SIRENE du mois et COG : téléchargement depuis S3 s'ils y sont complets,
+    # sinon prétraitement en ligne (sirene_preprocess / get_cog).
+    assurer_referentiels()
 
     lf: pl.LazyFrame = enrich_from_sirene(lf)
 

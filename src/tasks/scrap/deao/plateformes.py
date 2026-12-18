@@ -11,7 +11,7 @@ import polars as pl
 
 from src import config
 from src.config import DEAO_STATUT_DELAI_JOURS, SourceDeao
-from src.flows.sirene_preprocess import sirene_preprocess
+from src.flows.sirene_preprocess import assurer_referentiels
 from src.tasks.deao import referentiels
 from src.tasks.deao.consolidate import statut_temporel_expr
 from src.tasks.deao.enrich import dictionnaire_depuis_publie
@@ -46,14 +46,10 @@ def charger_referentiels() -> tuple[pl.LazyFrame, pl.LazyFrame, pl.DataFrame]:
 
 
 def referentiels_enrichissement() -> tuple[pl.LazyFrame, pl.LazyFrame, pl.DataFrame]:
-    """Référentiels d'enrichissement ; SIRENE du mois absent : prétraitement, comme
-    scrap_appels_doffres_open."""
+    """Référentiels d'enrichissement ; SIRENE du mois ou COG absent : téléchargement
+    depuis S3, sinon prétraitement en ligne (sirene_preprocess / get_cog)."""
     with _VERROU_SIRENE:
-        if not config.SIRENE_DATA_DIR.exists():
-            get_logger(level=config.LOG_LEVEL).info(
-                f"{config.SIRENE_DATA_DIR} absent, lancement de sirene_preprocess..."
-            )
-            sirene_preprocess()
+        assurer_referentiels()
     return charger_referentiels()
 
 

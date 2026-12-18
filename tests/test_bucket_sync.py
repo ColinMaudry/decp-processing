@@ -224,3 +224,81 @@ def test_download_sirene_data_noop_si_local_existe(fake_s3, monkeypatch, tmp_pat
 
     # rien de téléchargé
     assert (sirene_dir / "unites_legales.parquet").read_bytes() == b"deja-la"
+
+
+@pytest.fixture
+def data_dir(monkeypatch, tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(bucket_sync, "DATA_DIR", data)
+    monkeypatch.setattr(bucket_sync, "check_s3_config", lambda: [])
+    return data
+
+
+def test_upload_cog(fake_s3, data_dir):
+    (data_dir / bucket_sync.COG_FILENAME).write_bytes(b"cog")
+
+    bucket_sync.upload_cog()
+
+    assert fake_s3.objects[f"sirene/{bucket_sync.COG_FILENAME}"]["Body"] == b"cog"
+
+
+def test_upload_cog_deja_a_jour_ne_reupload_pas(fake_s3, data_dir):
+    (data_dir / bucket_sync.COG_FILENAME).write_bytes(b"cog")
+    fake_s3.objects[f"sirene/{bucket_sync.COG_FILENAME}"] = {"Body": b"cog"}
+
+    bucket_sync.upload_cog()
+
+    assert fake_s3.uploaded == []
+
+
+def test_upload_cog_noop_si_fichier_local_absent(fake_s3, data_dir):
+    bucket_sync.upload_cog()
+
+    assert fake_s3.uploaded == []
+
+
+def test_upload_cog_noop_si_s3_non_configure(fake_s3, monkeypatch, data_dir):
+    (data_dir / bucket_sync.COG_FILENAME).write_bytes(b"cog")
+    monkeypatch.setattr(bucket_sync, "check_s3_config", lambda: ["S3_BUCKET"])
+
+    bucket_sync.upload_cog()
+
+    assert fake_s3.uploaded == []
+
+
+def test_download_cog(fake_s3, data_dir):
+    fake_s3.objects[f"sirene/{bucket_sync.COG_FILENAME}"] = {
+        "Body": b"cog",
+        "LastModified": OLD,
+    }
+
+    bucket_sync.download_cog()
+
+    cog = data_dir / bucket_sync.COG_FILENAME
+    assert cog.read_bytes() == b"cog"
+    assert cog.stat().st_mtime == OLD.timestamp()
+
+
+def test_download_cog_noop_si_local_existe(fake_s3, data_dir):
+    (data_dir / bucket_sync.COG_FILENAME).write_bytes(b"deja-la")
+    fake_s3.objects[f"sirene/{bucket_sync.COG_FILENAME}"] = {"Body": b"cog"}
+
+    bucket_sync.download_cog()
+
+    assert (data_dir / bucket_sync.COG_FILENAME).read_bytes() == b"deja-la"
+
+
+def test_download_cog_noop_si_absent_du_bucket(fake_s3, data_dir):
+    bucket_sync.download_cog()
+
+    assert not (data_dir / bucket_sync.COG_FILENAME).exists()
+
+
+def test_download_cog_noop_si_s3_non_configure(fake_s3, monkeypatch, data_dir):
+    monkeypatch.setattr(bucket_sync, "check_s3_config", lambda: ["S3_BUCKET"])
+    fake_s3.objects[f"sirene/{bucket_sync.COG_FILENAME}"] = {"Body": b"cog"}
+
+    bucket_sync.download_cog()
+
+    assert not (data_dir / bucket_sync.COG_FILENAME).exists()

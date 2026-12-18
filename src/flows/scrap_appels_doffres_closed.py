@@ -27,7 +27,7 @@ def _codes_a_executer() -> list[str]:
     return [e.code for e in config.DEAO_REGISTRE if not e.open_data and not e.skip]
 
 
-@flow(log_prints=True)
+@flow(log_prints=True, timeout_seconds=3 * 3600)
 def scrap_appels_doffres_closed(
     run_date: str | None = None, mode: Mode = "week"
 ) -> None:
