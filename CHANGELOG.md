@@ -1,5 +1,6 @@
-##### 2.18.3
+#### 2.19.0
 
+- les données SIRENE et COG sont stockées et récupérées en priorité depuis S3
 - `scrap_appels_doffres_closed` s'exécute en prod sur une instance Scaleway éphémère **sans volume** Block Storage
 
 ##### 2.18.2
